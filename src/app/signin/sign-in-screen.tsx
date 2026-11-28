@@ -2,11 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { signIn, useSession } from "next-auth/react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { CircleAlert, LoaderCircle } from "lucide-react";
 import { BrandMark } from "@/components/brand/logo";
-import { PageLoading } from "@/components/loading-state";
-import { useAppRouter } from "@/components/navigation-feedback";
 import Link from "@/components/navigation-link";
 import { Button } from "@/components/ui/button";
 import { trackEvent } from "@/lib/analytics";
@@ -24,7 +22,7 @@ function getProviderError(code: string | null) {
 
 export default function SignInScreen() {
     const { status } = useSession();
-    const router = useAppRouter();
+    const router = useRouter();
     const providerError = getProviderError(useSearchParams().get("error"));
     const [attempt, setAttempt] = useState<SignInAttempt>("idle");
     const opening = useRef(false);
@@ -43,17 +41,16 @@ export default function SignInScreen() {
         return () => window.removeEventListener("pageshow", restore);
     }, []);
 
-    if (status === "authenticated") {
-        return <PageLoading label="Opening PixSuite…" />;
-    }
-
+    const redirecting = status === "authenticated";
     const checking = status === "loading";
-    const busy = checking || attempt === "opening";
-    const actionLabel = checking
-        ? "Checking your session…"
-        : attempt === "opening"
-          ? "Opening Google sign-in…"
-          : "Continue with Google";
+    const busy = checking || redirecting || attempt === "opening";
+    const actionLabel = redirecting
+        ? "Opening PixSuite…"
+        : checking
+          ? "Checking your session…"
+          : attempt === "opening"
+            ? "Opening Google sign-in…"
+            : "Continue with Google";
     const error = busy
         ? null
         : attempt === "failed"
@@ -61,7 +58,7 @@ export default function SignInScreen() {
           : providerError;
 
     const handleSignIn = async () => {
-        if (checking || opening.current) return;
+        if (checking || redirecting || opening.current) return;
 
         opening.current = true;
         setAttempt("opening");
@@ -77,6 +74,27 @@ export default function SignInScreen() {
         }
     };
 
+    return (
+        <SignInView
+            busy={busy}
+            actionLabel={actionLabel}
+            error={error}
+            onSignIn={handleSignIn}
+        />
+    );
+}
+
+export function SignInView({
+    busy,
+    actionLabel,
+    error = null,
+    onSignIn,
+}: {
+    busy: boolean;
+    actionLabel: string;
+    error?: string | null;
+    onSignIn?: () => void;
+}) {
     return (
         <main className={styles.page}>
             <section className={styles.layout} aria-labelledby="sign-in-title">
@@ -96,7 +114,7 @@ export default function SignInScreen() {
                     className={styles.googleButton}
                     aria-disabled={busy}
                     aria-busy={busy}
-                    onClick={handleSignIn}
+                    onClick={onSignIn}
                 >
                     {busy ? (
                         <LoaderCircle className={styles.spinner} aria-hidden />
