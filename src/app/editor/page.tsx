@@ -5,14 +5,16 @@ import { saveAs } from "file-saver";
 import { toast } from "sonner";
 import { Check, CircleAlert, ShieldCheck } from "lucide-react";
 import { BrandMark } from "@/components/brand/logo";
-import { LoadingState } from "@/components/loading-state";
-import { useAppRouter } from "@/components/navigation-feedback";
+import { useRouter } from "next/navigation";
 import PaymentModal from "@/components/modals/payment-modal";
 import { Progress } from "@/components/ui/progress";
 import { trackEvent } from "@/lib/analytics";
 import { CREDIT_COSTS, type PlanType } from "@/lib/plans";
 import home from "@/modules/home/home.module.css";
-import CanvasEditor, { type ImageSize } from "@/modules/editor/canvas-editor";
+import CanvasEditor, {
+    type CanvasActivity,
+    type ImageSize,
+} from "@/modules/editor/canvas-editor";
 import EditPanel, { type HistoryEntry } from "@/modules/editor/edit-panel";
 import ExportMenu from "@/modules/editor/export-menu";
 import PromptComposer from "@/modules/editor/prompt-composer";
@@ -44,6 +46,13 @@ interface ProcessingJob {
     result?: string;
 }
 
+// Lowercase the first letter for mid-sentence use, keeping acronyms ("AI edit").
+function inSentence(label: string) {
+    return /^[A-Z]{2}/.test(label)
+        ? label
+        : label.charAt(0).toLowerCase() + label.slice(1);
+}
+
 function splitFileName(name: string | null) {
     if (!name) return null;
     const dot = name.lastIndexOf(".");
@@ -53,7 +62,7 @@ function splitFileName(name: string | null) {
 }
 
 export default function Editor() {
-    const router = useAppRouter();
+    const router = useRouter();
 
     const [uploadedImage, setUploadedImage] = useState<string | null>(null);
     const [fileName, setFileName] = useState<string | null>(null);
@@ -676,13 +685,44 @@ export default function Editor() {
     const editCount = activeEffects.size;
     const doc = splitFileName(fileName);
 
+    const jobRunning =
+        currentJob?.status === "queued" || currentJob?.status === "processing";
+    const jobProgress =
+        currentJob?.status === "processing" ? currentJob.progress : undefined;
+    const uploadProgress = upload.uploadProgress ?? undefined;
+    const checkingAccess = upload.checkingUsage || upload.sessionLoading;
+
+    let activity: CanvasActivity | null = null;
+    if (upload.isUploading)
+        activity = { label: "Uploading photo…", progress: uploadProgress };
+    else if (isApplying && !currentJob)
+        activity = { label: "Checking credits…" };
+    else if (jobRunning)
+        activity = {
+            label: `Applying ${inSentence(jobLabel)}…`,
+            progress: jobProgress,
+        };
+
     let status: {
         tone: "idle" | "busy" | "done" | "error";
         text: string;
         progress?: number;
     };
-    if (!uploadedImage) {
-        status = { tone: "idle", text: "Add a photo to start editing" };
+    if (upload.isUploading) {
+        status = {
+            tone: "busy",
+            text: "Uploading photo…",
+            progress: uploadProgress,
+        };
+    } else if (exportingFormat) {
+        status = {
+            tone: "busy",
+            text: `Preparing ${exportingFormat.toUpperCase()}…`,
+        };
+    } else if (!uploadedImage) {
+        status = checkingAccess
+            ? { tone: "busy", text: "Checking your upload allowance…" }
+            : { tone: "idle", text: "Add a photo to start editing" };
     } else if (isApplying && !currentJob) {
         status = { tone: "busy", text: "Checking credits…" };
     } else if (
@@ -691,7 +731,7 @@ export default function Editor() {
     ) {
         status = {
             tone: "busy",
-            text: `Applying ${jobLabel.toLowerCase()}…`,
+            text: `Applying ${inSentence(jobLabel)}…`,
             progress:
                 currentJob.status === "processing"
                     ? currentJob.progress
@@ -711,30 +751,6 @@ export default function Editor() {
     return (
         <main className={`${home.surface} ${styles.page}`}>
             <h1 className="sr-only">PixSuite photo editor</h1>
-
-            {(upload.isUploading || upload.checkingUsage) && (
-                <LoadingState
-                    label={
-                        upload.isUploading
-                            ? "Uploading your photo…"
-                            : "Preparing the editor…"
-                    }
-                />
-            )}
-            {isProcessing && (
-                <LoadingState
-                    label={
-                        isApplying && !currentJob
-                            ? "Checking credits…"
-                            : "Applying edit…"
-                    }
-                />
-            )}
-            {exportingFormat && (
-                <LoadingState
-                    label={`Preparing ${exportingFormat.toUpperCase()}…`}
-                />
-            )}
 
             <div className={styles.container}>
                 <div className={styles.workbench}>
@@ -779,15 +795,15 @@ export default function Editor() {
                             isProcessing={isProcessing}
                             sizes={sizes}
                             onImageSize={recordSize}
+                            activity={activity}
                             emptyState={
                                 <UploadZone
                                     usage={usage}
                                     canStartUpload={upload.canStartUpload}
-                                    checking={
-                                        upload.checkingUsage ||
-                                        upload.sessionLoading
-                                    }
+                                    checking={checkingAccess}
                                     isUploading={upload.isUploading}
+                                    uploadProgress={upload.uploadProgress}
+                                    uploadingName={upload.uploadingName}
                                     usageError={upload.usageError}
                                     uploadError={upload.uploadError}
                                     onFiles={upload.handleFiles}
@@ -865,9 +881,13 @@ export default function Editor() {
                     <ToolRail
                         plan={userPlan}
                         balance={
-                            isAuthenticated && usage
-                                ? usage.creditsRemaining
-                                : null
+                            !isAuthenticated
+                                ? null
+                                : usage
+                                  ? usage.creditsRemaining
+                                  : checkingAccess
+                                    ? "loading"
+                                    : null
                         }
                         activeEffects={activeEffects}
                         pendingToolId={promptTool ? promptTool.id : null}
@@ -891,6 +911,7 @@ export default function Editor() {
                         busy={busy || upload.isUploading}
                         canReplace={upload.canStartUpload}
                         usage={usage}
+                        usageLoading={checkingAccess}
                         isAuthenticated={isAuthenticated}
                         onReplace={openPicker}
                         onRemovePhoto={clearImage}

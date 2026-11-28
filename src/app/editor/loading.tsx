@@ -1,4 +1,5 @@
-import { PageLoading } from "@/components/loading-state";
+import EditorSkeleton from "@/modules/editor/editor-skeleton";
+
 export default function Loading() {
-    return <PageLoading label="Loading editor…" />;
+    return <EditorSkeleton />;
 }
