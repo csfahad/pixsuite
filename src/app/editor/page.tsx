@@ -1,41 +1,38 @@
 "use client";
-import { BrandMark } from "@/components/brand/logo";
 
-import {
-    CheckCircle,
-    ChevronDown,
-    Clock,
-    Crop,
-    Download,
-    Expand,
-    Layers,
-    Lock,
-    Scissors,
-    Sparkles,
-    Type,
-    Wand2,
-    X,
-    Zap,
-} from "lucide-react";
-import { Suspense, useState, useEffect, useRef } from "react";
-import { useSession } from "next-auth/react";
+import { Suspense, useRef, useState } from "react";
 import { saveAs } from "file-saver";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { Check, CircleAlert, ShieldCheck } from "lucide-react";
+import { BrandMark } from "@/components/brand/logo";
 import { LoadingState } from "@/components/loading-state";
-import { Badge } from "@/components/ui/badge";
+import { useAppRouter } from "@/components/navigation-feedback";
+import PaymentModal from "@/components/modals/payment-modal";
 import { Progress } from "@/components/ui/progress";
+import { trackEvent } from "@/lib/analytics";
+import { CREDIT_COSTS, type PlanType } from "@/lib/plans";
+import home from "@/modules/home/home.module.css";
+import CanvasEditor, { type ImageSize } from "@/modules/editor/canvas-editor";
+import EditPanel, { type HistoryEntry } from "@/modules/editor/edit-panel";
+import ExportMenu from "@/modules/editor/export-menu";
+import PromptComposer from "@/modules/editor/prompt-composer";
+import ToolRail from "@/modules/editor/tool-rail";
 import {
-    Tooltip,
-    TooltipContent,
-    TooltipProvider,
-    TooltipTrigger,
-} from "@/components/ui/tooltip";
-import UploadZone from "../../modules/editor/upload-zone";
-import CanvasEditor from "../../modules/editor/canvas-editor";
-import Footer from "@/components/footer";
-import { CREDIT_COSTS, FEATURE_MIN_PLAN, type PlanType } from "@/lib/plans";
-import { setAnalyticsPlan, trackEvent } from "@/lib/analytics";
+    TOOLS_BY_ID,
+    getImageKitTransform,
+    isToolLocked,
+} from "@/modules/editor/tools";
+import {
+    withExportFormat,
+    type ExportFormat,
+} from "@/modules/editor/export-format";
+import UpgradeFromQuery from "@/modules/editor/upgrade-from-query";
+import UploadZone from "@/modules/editor/upload-zone";
+import {
+    useUploadAccess,
+    type UploadedFile,
+} from "@/modules/editor/use-upload-access";
+import styles from "@/modules/editor/editor.module.css";
 
 type JobStatus = "idle" | "queued" | "processing" | "completed" | "error";
 
@@ -47,132 +44,19 @@ interface ProcessingJob {
     result?: string;
 }
 
-interface ToolItem {
-    id: string;
-    name: string;
-    icon: React.ComponentType<{ className?: string }>;
-    description: string;
-    hasPrompt?: boolean;
-    credits: number;
-    minPlan?: PlanType;
+function splitFileName(name: string | null) {
+    if (!name) return null;
+    const dot = name.lastIndexOf(".");
+    return dot > 0
+        ? { stem: name.slice(0, dot), extension: name.slice(dot) }
+        : { stem: name, extension: "" };
 }
-
-interface ToolCategory {
-    label: string;
-    icon: React.ComponentType<{ className?: string }>;
-    tools: ToolItem[];
-}
-
-const toolCategories: ToolCategory[] = [
-    {
-        label: "AI Transform",
-        icon: Wand2,
-        tools: [
-            {
-                id: "e-bgremove",
-                name: "Remove Background",
-                icon: Scissors,
-                description: "Remove background with AI",
-                credits: CREDIT_COSTS["e-bgremove"],
-            },
-            {
-                id: "e-removedotbg",
-                name: "Remove BG (Pro)",
-                icon: Scissors,
-                description: "High-quality background removal",
-                credits: CREDIT_COSTS["e-removedotbg"],
-                minPlan: FEATURE_MIN_PLAN["e-removedotbg"] as PlanType,
-            },
-            {
-                id: "e-changebg",
-                name: "Change Background",
-                icon: Expand,
-                description: "Replace background with AI",
-                hasPrompt: true,
-                credits: CREDIT_COSTS["e-changebg"],
-            },
-            {
-                id: "e-edit",
-                name: "AI Edit",
-                icon: Type,
-                description: "Edit image with text prompts",
-                hasPrompt: true,
-                credits: CREDIT_COSTS["e-edit"],
-            },
-            {
-                id: "bg-genfill",
-                name: "Generative Fill",
-                icon: Expand,
-                description: "Fill empty areas with AI",
-                hasPrompt: true,
-                credits: CREDIT_COSTS["bg-genfill"],
-            },
-        ],
-    },
-    {
-        label: "Enhance",
-        icon: Sparkles,
-        tools: [
-            {
-                id: "e-dropshadow",
-                name: "AI Drop Shadow",
-                icon: Zap,
-                description: "Add realistic shadows",
-                credits: CREDIT_COSTS["e-dropshadow"],
-            },
-            {
-                id: "e-retouch",
-                name: "AI Retouch",
-                icon: Zap,
-                description: "Enhance and retouch image",
-                credits: CREDIT_COSTS["e-retouch"],
-            },
-            {
-                id: "e-upscale",
-                name: "AI Upscale 2x",
-                icon: Zap,
-                description: "Upscale image quality",
-                credits: CREDIT_COSTS["e-upscale"],
-            },
-            {
-                id: "e-genvar",
-                name: "Generate Variations",
-                icon: Type,
-                description: "Create image variations",
-                hasPrompt: true,
-                credits: CREDIT_COSTS["e-genvar"],
-            },
-        ],
-    },
-    {
-        label: "Crop & Resize",
-        icon: Crop,
-        tools: [
-            {
-                id: "e-crop-face",
-                name: "Face Crop",
-                icon: Crop,
-                description: "Smart face-focused cropping",
-                credits: CREDIT_COSTS["e-crop-face"],
-            },
-            {
-                id: "e-crop-smart",
-                name: "Smart Crop",
-                icon: Crop,
-                description: "AI-powered intelligent cropping",
-                credits: CREDIT_COSTS["e-crop-smart"],
-            },
-        ],
-    },
-];
-
-const allTools = toolCategories.flatMap((cat) => cat.tools);
 
 export default function Editor() {
-    const { data: session } = useSession();
-    const isAuthenticated = !!session?.user;
+    const router = useAppRouter();
 
     const [uploadedImage, setUploadedImage] = useState<string | null>(null);
+    const [fileName, setFileName] = useState<string | null>(null);
     const [processedImage, setProcessedImage] = useState<string | null>(null);
     const [processedImageHQ, setProcessedImageHQ] = useState<string | null>(
         null,
@@ -180,9 +64,11 @@ export default function Editor() {
     const [isApplying, setIsApplying] = useState(false);
     const operationInFlight = useRef(false);
     const exportInFlight = useRef(false);
-    const [exportingFormat, setExportingFormat] = useState<string | null>(null);
+    const [exportingFormat, setExportingFormat] = useState<ExportFormat | null>(
+        null,
+    );
     const [currentJob, setCurrentJob] = useState<ProcessingJob | null>(null);
-    const [editHistory, setEditHistory] = useState<ProcessingJob[]>([]);
+    const [editHistory, setEditHistory] = useState<HistoryEntry[]>([]);
     const [activeEffects, setActiveEffects] = useState<Set<string>>(new Set());
     const [effectPrompts, setEffectPrompts] = useState<Record<string, string>>(
         {},
@@ -193,50 +79,94 @@ export default function Editor() {
     const [collapsedCategories, setCollapsedCategories] = useState<Set<string>>(
         new Set(),
     );
-    const [userPlan, setUserPlan] = useState<PlanType>("Free");
-    const [creditsRemaining, setCreditsRemaining] = useState<number>(0);
-    const [creditError, setCreditError] = useState<string | null>(null);
+    const [sizes, setSizes] = useState<Record<string, ImageSize>>({});
+    // Bumped on every change to the photo or its edit stack, so an Undo
+    // offered for one change can't overwrite a later one.
+    const revision = useRef(0);
+    const fileInput = useRef<HTMLInputElement>(null);
 
-    // fetch user plan and credits
-    useEffect(() => {
-        if (isAuthenticated) {
-            fetch("/api/usage")
-                .then((res) => res.json())
-                .then((data) => {
-                    setUserPlan((data.plan || "Free") as PlanType);
-                    setAnalyticsPlan((data.plan || "Free") as PlanType);
-                    setCreditsRemaining(data.creditsRemaining ?? 0);
-                })
-                .catch(console.error);
-        }
-    }, [isAuthenticated]);
+    const isProcessing =
+        isApplying ||
+        currentJob?.status === "processing" ||
+        currentJob?.status === "queued";
 
-    const refreshCredits = async () => {
-        try {
-            const res = await fetch("/api/usage");
-            if (res.ok) {
-                const data = await res.json();
-                setUserPlan((data.plan || "Free") as PlanType);
-                setAnalyticsPlan((data.plan || "Free") as PlanType);
-                setCreditsRemaining(data.creditsRemaining ?? 0);
-            }
-        } catch (e) {
-            console.error("Failed to refresh credits:", e);
-        }
-    };
-
-    const handleImageUpload = (imageUrl: string) => {
-        if (imageUrl)
-            trackEvent("editor_image_loaded", {
-                image_url: imageUrl,
-                plan: userPlan,
-            });
-        setUploadedImage(imageUrl);
+    const handleImageUpload = ({ url, name }: UploadedFile) => {
+        trackEvent("editor_image_loaded", {
+            image_url: url,
+            plan: userPlan,
+        });
+        revision.current++;
+        setUploadedImage(url);
+        setFileName(name);
         setProcessedImage(null);
         setProcessedImageHQ(null);
         setCurrentJob(null);
         setActiveEffects(new Set());
         setEffectPrompts({});
+        setShowPromptInput(false);
+        setPromptToolId(null);
+    };
+
+    const upload = useUploadAccess({
+        onUploaded: handleImageUpload,
+        busy: isProcessing || exportingFormat !== null,
+    });
+    const { isAuthenticated, usage, setUsage } = upload;
+    const userPlan = (usage?.plan ?? "Free") as PlanType;
+
+    const viewPlans = {
+        label: "View plans",
+        onClick: () => router.push("/#pricing"),
+    };
+
+    const openPicker = () => fileInput.current?.click();
+
+    const recordSize = (src: string, size: ImageSize) =>
+        setSizes((current) => {
+            const known = current[src];
+            if (known?.width === size.width && known?.height === size.height)
+                return current;
+            return { ...current, [src]: size };
+        });
+
+    const clearImage = () => {
+        if (!uploadedImage) return;
+        trackEvent("image_cleared", { image_url: uploadedImage });
+        const snapshot = {
+            uploadedImage,
+            fileName,
+            processedImage,
+            processedImageHQ,
+            currentJob,
+            activeEffects,
+            effectPrompts,
+        };
+        const rev = ++revision.current;
+        setUploadedImage("");
+        setFileName(null);
+        setProcessedImage(null);
+        setProcessedImageHQ(null);
+        setCurrentJob(null);
+        setActiveEffects(new Set());
+        setEffectPrompts({});
+        setShowPromptInput(false);
+        setPromptToolId(null);
+        toast("Photo removed", {
+            action: {
+                label: "Undo",
+                onClick: () => {
+                    if (revision.current !== rev) return;
+                    revision.current++;
+                    setUploadedImage(snapshot.uploadedImage);
+                    setFileName(snapshot.fileName);
+                    setProcessedImage(snapshot.processedImage);
+                    setProcessedImageHQ(snapshot.processedImageHQ);
+                    setCurrentJob(snapshot.currentJob);
+                    setActiveEffects(snapshot.activeEffects);
+                    setEffectPrompts(snapshot.effectPrompts);
+                },
+            },
+        });
     };
 
     const handlePromptSubmit = async () => {
@@ -254,44 +184,13 @@ export default function Editor() {
         setPromptToolId(null);
     };
 
-    const getImageKitTransform = (toolId: string, prompt?: string): string => {
-        const transforms: Record<string, string> = {
-            "e-bgremove": "e-bgremove",
-            "e-removedotbg": "e-removedotbg",
-            "e-changebg": prompt
-                ? `e-changebg-prompt-${encodeURIComponent(prompt)}`
-                : "e-changebg",
-            "e-edit": prompt
-                ? `e-edit-prompt-${encodeURIComponent(prompt)}`
-                : "e-edit",
-            "bg-genfill": prompt
-                ? `bg-genfill-prompt-${encodeURIComponent(prompt)},w-1000,h-1000,cm-pad_resize`
-                : "bg-genfill,w-1000,h-1000,cm-pad_resize",
-            "e-dropshadow": "e-dropshadow",
-            "e-retouch": "e-retouch",
-            "e-upscale": "e-upscale",
-            "e-genvar": "e-genvar",
-            "e-crop-face": "w-200,h-200,fo-face",
-            "e-crop-smart": "w-400,h-400,fo-auto",
-        };
-
-        return transforms[toolId] || "";
-    };
-
-    const isToolLocked = (tool: ToolItem): boolean => {
-        if (!tool.minPlan) return false;
-        const planRank: Record<string, number> = {
-            Free: 0,
-            Starter: 1,
-            Lite: 2,
-            Pro: 3,
-        };
-        return (planRank[userPlan] || 0) < (planRank[tool.minPlan] || 0);
-    };
-
-    const getCreditBadge = (credits: number) => {
-        if (credits === 0) return "FREE";
-        return `${credits} credits`;
+    const cancelPrompt = () => {
+        trackEvent("editor_prompt_cancelled", {
+            tool_id: promptToolId,
+            prompt: promptText,
+        });
+        setShowPromptInput(false);
+        setPromptToolId(null);
     };
 
     const deductCredits = async (featureId: string): Promise<boolean> => {
@@ -304,8 +203,13 @@ export default function Editor() {
                 tool_id: featureId,
                 reason: "authentication_required",
             });
-            setCreditError("Sign in and upgrade to use AI features");
-            setTimeout(() => setCreditError(null), 3000);
+            toast.error("Sign in to use AI tools", {
+                description: "AI edits need an account with a paid plan.",
+                action: {
+                    label: "Sign in",
+                    onClick: () => router.push("/signin"),
+                },
+            });
             return false;
         }
 
@@ -329,21 +233,31 @@ export default function Editor() {
                     plan: userPlan,
                 });
                 if (data.requiredPlan) {
-                    setCreditError(
-                        `Requires ${data.requiredPlan} plan or higher`,
-                    );
+                    toast.error(`Needs the ${data.requiredPlan} plan`, {
+                        description: `Upgrade to ${data.requiredPlan} or higher to use this tool.`,
+                        action: viewPlans,
+                    });
                 } else if (data.creditsRemaining !== undefined) {
-                    setCreditError(
-                        `Not enough credits (need ${creditCost}, have ${data.creditsRemaining})`,
-                    );
+                    toast.error("Not enough credits", {
+                        description: `This edit needs ${creditCost} credits. You have ${data.creditsRemaining}.`,
+                        action: viewPlans,
+                    });
                 } else {
-                    setCreditError(data.error || "Failed to deduct credits");
+                    toast.error("Credits couldn’t be checked", {
+                        description: data.error || "Try the edit again.",
+                    });
                 }
-                setTimeout(() => setCreditError(null), 4000);
                 return false;
             }
 
-            setCreditsRemaining(data.creditsRemaining ?? 0);
+            setUsage((current) =>
+                current
+                    ? {
+                          ...current,
+                          creditsRemaining: data.creditsRemaining ?? 0,
+                      }
+                    : current,
+            );
             trackEvent("editor_credits_deducted", {
                 tool_id: featureId,
                 credits_spent: creditCost,
@@ -358,8 +272,9 @@ export default function Editor() {
                 plan: userPlan,
             });
             console.error("Credit deduction error:", err);
-            setCreditError("Failed to validate credits");
-            setTimeout(() => setCreditError(null), 3000);
+            toast.error("Credits couldn’t be checked", {
+                description: "Check your connection and try again.",
+            });
             return false;
         }
     };
@@ -372,7 +287,7 @@ export default function Editor() {
         )
             return;
 
-        const tool = allTools.find((t) => t.id === toolId);
+        const tool = TOOLS_BY_ID.get(toolId);
         if (!tool) return;
         trackEvent("editor_tool_selected", {
             tool_id: toolId,
@@ -382,22 +297,29 @@ export default function Editor() {
         });
 
         // check if tool is locked by plan
-        if (isToolLocked(tool)) {
+        if (isToolLocked(tool, userPlan)) {
             trackEvent("editor_tool_blocked", {
                 tool_id: toolId,
                 reason: "plan_requirement",
                 plan: userPlan,
             });
-            setCreditError(
-                `This feature requires ${tool.minPlan || "Lite"} plan or higher`,
-            );
-            setTimeout(() => setCreditError(null), 3000);
+            const plan = tool.minPlan || "Lite";
+            toast.error(`Needs the ${plan} plan`, {
+                description: `${tool.label} is included with ${plan} and higher.`,
+                action: viewPlans,
+            });
             return;
         }
 
         // toggle effect on/off
         const newActiveEffects = new Set(activeEffects);
         if (newActiveEffects.has(toolId)) {
+            const snapshot = {
+                activeEffects,
+                effectPrompts,
+                processedImage,
+                processedImageHQ,
+            };
             newActiveEffects.delete(toolId);
             setActiveEffects(newActiveEffects);
 
@@ -425,11 +347,27 @@ export default function Editor() {
             setProcessedImageHQ(
                 remainingEffects.length > 0 ? newImageUrl : null,
             );
+
+            const rev = ++revision.current;
+            toast("Edit removed", {
+                description: `${tool.label} is off. Applying it again uses credits.`,
+                action: {
+                    label: "Undo",
+                    onClick: () => {
+                        if (revision.current !== rev) return;
+                        revision.current++;
+                        setActiveEffects(snapshot.activeEffects);
+                        setEffectPrompts(snapshot.effectPrompts);
+                        setProcessedImage(snapshot.processedImage);
+                        setProcessedImageHQ(snapshot.processedImageHQ);
+                    },
+                },
+            });
             return;
         }
 
         // check if tool requires prompt
-        if (tool.hasPrompt) {
+        if (tool.prompt) {
             trackEvent("editor_prompt_opened", {
                 tool_id: toolId,
                 image_url: uploadedImage,
@@ -471,6 +409,7 @@ export default function Editor() {
 
             const newActiveEffects = new Set(activeEffects);
             newActiveEffects.add(toolId);
+            revision.current++;
             setActiveEffects(newActiveEffects);
 
             // store the prompt for this effect so it's preserved when chaining
@@ -505,6 +444,17 @@ export default function Editor() {
                 active_effects: allEffects,
             };
             trackEvent("editor_processing_started", processingProperties);
+
+            const recordCompletion = () => {
+                setEditHistory((prev) => [
+                    {
+                        id: newJob.id,
+                        type: toolId,
+                        completedAt: Date.now(),
+                    },
+                    ...prev.slice(0, 4),
+                ]);
+            };
 
             try {
                 setCurrentJob((prev) =>
@@ -568,19 +518,9 @@ export default function Editor() {
                                   }
                                 : null,
                         );
+                        recordCompletion();
 
-                        const completedJob = {
-                            ...newJob,
-                            status: "completed" as JobStatus,
-                            progress: 100,
-                            result: newImageUrl,
-                        };
-                        setEditHistory((prev) => [
-                            completedJob,
-                            ...prev.slice(0, 4),
-                        ]);
-
-                        await refreshCredits();
+                        await upload.refreshUsage();
                         return true;
                     }
 
@@ -609,17 +549,7 @@ export default function Editor() {
                                   }
                                 : null,
                         );
-
-                        const completedJob = {
-                            ...newJob,
-                            status: "completed" as JobStatus,
-                            progress: 100,
-                            result: newImageUrl,
-                        };
-                        setEditHistory((prev) => [
-                            completedJob,
-                            ...prev.slice(0, 4),
-                        ]);
+                        recordCompletion();
                         return true;
                     }
 
@@ -650,17 +580,20 @@ export default function Editor() {
         }
     };
 
-    const handleExport = async (format: string) => {
+    const handleExport = async (format: ExportFormat) => {
         // always download full quality image
-        const downloadUrl = processedImageHQ || processedImage;
-        if (!downloadUrl || exportInFlight.current || operationInFlight.current)
+        const editedUrl = processedImageHQ || processedImage;
+        if (!editedUrl || exportInFlight.current || operationInFlight.current)
             return;
+        // pin the file format; otherwise ImageKit serves AVIF/WebP to browsers
+        const downloadUrl = withExportFormat(editedUrl, format);
         exportInFlight.current = true;
         setExportingFormat(format);
         const startedAt = performance.now();
         const exportProperties = {
             format,
-            image_url: downloadUrl,
+            image_url: editedUrl,
+            download_url: downloadUrl,
             original_image_url: uploadedImage,
             active_effects: Array.from(activeEffects),
             prompts: effectPrompts,
@@ -735,627 +668,272 @@ export default function Editor() {
         });
     };
 
-    const isProcessing =
-        isApplying ||
-        currentJob?.status === "processing" ||
-        currentJob?.status === "queued";
+    const busy = isProcessing || exportingFormat !== null;
+    const promptTool =
+        showPromptInput && promptToolId ? TOOLS_BY_ID.get(promptToolId) : null;
+    const jobTool = currentJob ? TOOLS_BY_ID.get(currentJob.type) : undefined;
+    const jobLabel = jobTool?.label ?? currentJob?.type.replace("-", " ") ?? "";
+    const editCount = activeEffects.size;
+    const doc = splitFileName(fileName);
 
-    const getStatusSteps = () => {
-        if (!currentJob) return [];
-        const steps = [
-            { label: "Queued", done: true },
-            {
-                label: "Processing",
-                done:
-                    currentJob.status === "processing" ||
-                    currentJob.status === "completed",
-                active: currentJob.status === "processing",
-            },
-            {
-                label: "Completed",
-                done: currentJob.status === "completed",
-            },
-        ];
-        return steps;
+    let status: {
+        tone: "idle" | "busy" | "done" | "error";
+        text: string;
+        progress?: number;
     };
+    if (!uploadedImage) {
+        status = { tone: "idle", text: "Add a photo to start editing" };
+    } else if (isApplying && !currentJob) {
+        status = { tone: "busy", text: "Checking credits…" };
+    } else if (
+        currentJob &&
+        (currentJob.status === "queued" || currentJob.status === "processing")
+    ) {
+        status = {
+            tone: "busy",
+            text: `Applying ${jobLabel.toLowerCase()}…`,
+            progress:
+                currentJob.status === "processing"
+                    ? currentJob.progress
+                    : undefined,
+        };
+    } else if (currentJob?.status === "error") {
+        status = { tone: "error", text: `${jobLabel} couldn’t be applied` };
+    } else if (editCount > 0) {
+        status = {
+            tone: "done",
+            text: `${editCount} ${editCount === 1 ? "edit" : "edits"} applied`,
+        };
+    } else {
+        status = { tone: "idle", text: "Ready. Pick a tool to edit." };
+    }
 
     return (
-        <>
+        <main className={`${home.surface} ${styles.page}`}>
+            <h1 className="sr-only">PixSuite photo editor</h1>
+
+            {(upload.isUploading || upload.checkingUsage) && (
+                <LoadingState
+                    label={
+                        upload.isUploading
+                            ? "Uploading your photo…"
+                            : "Preparing the editor…"
+                    }
+                />
+            )}
+            {isProcessing && (
+                <LoadingState
+                    label={
+                        isApplying && !currentJob
+                            ? "Checking credits…"
+                            : "Applying edit…"
+                    }
+                />
+            )}
             {exportingFormat && (
                 <LoadingState
                     label={`Preparing ${exportingFormat.toUpperCase()}…`}
                 />
             )}
-            <section
-                id="editor"
-                className="pt-24 pb-18 relative overflow-hidden"
-            >
-                {/* Ambient background */}
-                <div className="absolute inset-0 pointer-events-none">
-                    <div className="absolute top-0 left-1/4 w-96 h-96 bg-primary/10 rounded-full blur-3xl" />
-                    <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-secondary/10 rounded-full blur-3xl" />
-                </div>
 
-                {/* Credit error toast */}
-                {creditError && (
-                    <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 bg-destructive text-destructive-foreground px-6 py-3 rounded-lg shadow-lg text-sm font-medium">
-                        {creditError}
-                    </div>
-                )}
-
-                <div className="w-full max-w-7xl mx-auto px-4 sm:px-8 lg:px-12 relative z-10">
-                    {/* Active Effects & Export Bar */}
-                    <div className="flex items-center justify-between mb-6">
-                        <div className="flex items-center gap-3 flex-wrap">
-                            {/* Credit balance indicator */}
-                            {isAuthenticated && (
-                                <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 border border-primary/20">
-                                    <Zap className="w-3.5 h-3.5 text-primary" />
-                                    <span className="text-xs font-semibold text-primary">
-                                        {creditsRemaining.toLocaleString()}{" "}
-                                        credits
-                                    </span>
-                                </div>
-                            )}
-
-                            {/* Active effects badges */}
-                            <>
-                                {Array.from(activeEffects).map((effectId) => {
-                                    const tool = allTools.find(
-                                        (t) => t.id === effectId,
-                                    );
-                                    return (
-                                        <div key={effectId}>
-                                            <Badge
-                                                variant="secondary"
-                                                className="gap-1.5 py-1 px-2.5 cursor-pointer hover:bg-destructive/20 "
-                                                onClick={() =>
-                                                    handleToolClick(effectId)
-                                                }
-                                            >
-                                                <span className="w-1.5 h-1.5 rounded-full bg-primary " />
-                                                {tool?.name}
-                                                <span className="text-[9px] opacity-70">
-                                                    -{tool?.credits || 0}cr
-                                                </span>
-                                                <X className="w-3 h-3 opacity-60" />
-                                            </Badge>
-                                        </div>
-                                    );
-                                })}
-                            </>
-                        </div>
-                    </div>
-
-                    {/* Main 3-Panel Layout */}
-                    <div className="grid lg:grid-cols-4 gap-8">
-                        {/* ======= LEFT PANEL — Upload ======= */}
-                        <aside className="lg:col-span-1">
-                            {/* Upload Zone */}
-                            <div className="mb-4">
-                                <Suspense
-                                    fallback={
-                                        <LoadingState
-                                            label="Loading uploader…"
-                                            className="min-h-40"
-                                        />
-                                    }
-                                >
-                                    <UploadZone
-                                        busy={
-                                            isProcessing ||
-                                            exportingFormat !== null
-                                        }
-                                        onImageUpload={handleImageUpload}
-                                        updatedCreditsRemaining={
-                                            creditsRemaining
-                                        }
-                                    />
-                                </Suspense>
-                            </div>
-                        </aside>
-
-                        {/* ======= CENTER — Canvas + Tools ======= */}
-                        <div className="lg:col-span-2">
-                            <CanvasEditor
-                                originalImage={uploadedImage}
-                                processedImage={processedImage}
-                                isProcessing={isProcessing}
-                                processingLabel={
-                                    isApplying && !currentJob
-                                        ? "Checking credits…"
-                                        : "Applying edit…"
-                                }
+            <div className={styles.container}>
+                <div className={styles.workbench}>
+                    <header className={styles.bar}>
+                        <p className={styles.document}>
+                            <BrandMark
+                                className={styles.documentMark}
+                                aria-hidden="true"
                             />
-
-                            {/* Prompt Input */}
-                            <>
-                                {showPromptInput && (
-                                    <div className="overflow-hidden mt-4">
-                                        <div className="p-4 rounded-xl bg-muted/50 border border-border space-y-3">
-                                            <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                                                <Sparkles className="w-3.5 h-3.5" />
-                                                <span>Describe your edit</span>
-                                            </div>
-                                            <textarea
-                                                value={promptText}
-                                                onChange={(e) => {
-                                                    setPromptText(
-                                                        e.target.value,
-                                                    );
-                                                    trackEvent(
-                                                        "editor_prompt_changed",
-                                                        {
-                                                            tool_id:
-                                                                promptToolId,
-                                                            prompt: e.target
-                                                                .value,
-                                                        },
-                                                    );
-                                                }}
-                                                placeholder="e.g., Replace background with a sunset beach..."
-                                                className="w-full p-3 bg-background border border-border rounded-lg text-sm text-foreground placeholder:text-muted-foreground resize-none focus:outline-none focus:ring-2 focus:ring-primary/30 "
-                                                rows={3}
-                                                autoFocus
-                                            />
-                                            <div className="flex gap-2">
-                                                <Button
-                                                    onClick={handlePromptSubmit}
-                                                    disabled={
-                                                        !promptText.trim()
-                                                    }
-                                                    className="flex-1 gap-1.5 cursor-pointer"
-                                                >
-                                                    <Sparkles className="w-3.5 h-3.5" />
-                                                    Apply
-                                                </Button>
-                                                <Button
-                                                    variant="outline"
-                                                    onClick={() => {
-                                                        trackEvent(
-                                                            "editor_prompt_cancelled",
-                                                            {
-                                                                tool_id:
-                                                                    promptToolId,
-                                                                prompt: promptText,
-                                                            },
-                                                        );
-                                                        setShowPromptInput(
-                                                            false,
-                                                        );
-                                                        setPromptToolId(null);
-                                                    }}
-                                                    className="cursor-pointer"
-                                                >
-                                                    Cancel
-                                                </Button>
-                                            </div>
-                                        </div>
-                                    </div>
-                                )}
-                            </>
-
-                            {/* AI Tools — Categorized Grid Below Canvas */}
-                            <div className="mt-6 space-y-5">
-                                <TooltipProvider delayDuration={300}>
-                                    {toolCategories.map((category) => {
-                                        const isCollapsed =
-                                            collapsedCategories.has(
-                                                category.label,
-                                            );
-                                        return (
-                                            <div key={category.label}>
-                                                {/* Category Header */}
-                                                <button
-                                                    onClick={() =>
-                                                        toggleCategory(
-                                                            category.label,
-                                                        )
-                                                    }
-                                                    className="flex items-center gap-2 w-full mb-3 text-sm font-semibold text-foreground hover:text-primary  cursor-pointer"
-                                                >
-                                                    <category.icon className="w-4 h-4" />
-                                                    <span className="flex-1 text-left">
-                                                        {category.label}
-                                                    </span>
-                                                    <ChevronDown
-                                                        className={`w-3.5 h-3.5 text-muted-foreground   ${isCollapsed ? "-rotate-90" : ""}`}
-                                                    />
-                                                </button>
-
-                                                {/* Tools Grid */}
-                                                <>
-                                                    {!isCollapsed && (
-                                                        <div className="overflow-hidden">
-                                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                                                                {category.tools.map(
-                                                                    (tool) => {
-                                                                        const isActive =
-                                                                            activeEffects.has(
-                                                                                tool.id,
-                                                                            );
-                                                                        const isToolProcessing =
-                                                                            currentJob?.type ===
-                                                                                tool.id &&
-                                                                            currentJob.status ===
-                                                                                "processing";
-                                                                        const isDisabled =
-                                                                            !uploadedImage ||
-                                                                            isProcessing ||
-                                                                            exportingFormat !==
-                                                                                null;
-                                                                        const locked =
-                                                                            isToolLocked(
-                                                                                tool,
-                                                                            );
-
-                                                                        return (
-                                                                            <Tooltip
-                                                                                key={
-                                                                                    tool.id
-                                                                                }
-                                                                            >
-                                                                                <TooltipTrigger
-                                                                                    asChild
-                                                                                >
-                                                                                    <button
-                                                                                        onClick={() =>
-                                                                                            handleToolClick(
-                                                                                                tool.id,
-                                                                                            )
-                                                                                        }
-                                                                                        disabled={
-                                                                                            isDisabled ||
-                                                                                            locked
-                                                                                        }
-                                                                                        className={`tool-card flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed border  group ${
-                                                                                            isActive
-                                                                                                ? "bg-primary text-primary-foreground border-primary shadow-lg shadow-primary/20"
-                                                                                                : locked
-                                                                                                  ? "border-border/50 opacity-50"
-                                                                                                  : "border-border hover:border-primary/40 hover:bg-muted/50"
-                                                                                        }`}
-                                                                                    >
-                                                                                        {/* Icon */}
-                                                                                        <div
-                                                                                            className={`shrink-0 w-8 h-8 rounded-lg flex items-center justify-center  ${
-                                                                                                isActive
-                                                                                                    ? "bg-primary-foreground/20"
-                                                                                                    : locked
-                                                                                                      ? "bg-muted/50"
-                                                                                                      : "bg-muted group-hover:bg-primary/10"
-                                                                                            }`}
-                                                                                        >
-                                                                                            {isToolProcessing ? (
-                                                                                                <BrandMark className="w-3.5 h-3.5 " />
-                                                                                            ) : locked ? (
-                                                                                                <Lock className="w-3.5 h-3.5 text-muted-foreground" />
-                                                                                            ) : (
-                                                                                                <tool.icon className="w-3.5 h-3.5" />
-                                                                                            )}
-                                                                                        </div>
-
-                                                                                        {/* Name */}
-                                                                                        <span className="text-[13px] font-medium whitespace-nowrap">
-                                                                                            {
-                                                                                                tool.name
-                                                                                            }
-                                                                                        </span>
-
-                                                                                        {/* Credit badge — pushed to far right */}
-                                                                                        <span
-                                                                                            className={`ml-auto shrink-0 text-[10px] px-1.5 py-0.5 rounded-md font-medium ${
-                                                                                                tool.credits ===
-                                                                                                0
-                                                                                                    ? "bg-emerald-500/15 text-emerald-400"
-                                                                                                    : isActive
-                                                                                                      ? "bg-primary-foreground/15 text-primary-foreground"
-                                                                                                      : "bg-muted text-muted-foreground"
-                                                                                            }`}
-                                                                                        >
-                                                                                            {getCreditBadge(
-                                                                                                tool.credits,
-                                                                                            )}
-                                                                                        </span>
-
-                                                                                        {/* Locked label */}
-                                                                                        {locked && (
-                                                                                            <span className="text-[9px] text-destructive font-medium shrink-0">
-                                                                                                {
-                                                                                                    tool.minPlan
-                                                                                                }
-
-                                                                                                +
-                                                                                            </span>
-                                                                                        )}
-                                                                                    </button>
-                                                                                </TooltipTrigger>
-                                                                                <TooltipContent
-                                                                                    side="bottom"
-                                                                                    className="max-w-[220px] py-1.5 px-2.5"
-                                                                                >
-                                                                                    <p className="font-medium text-[13px]">
-                                                                                        {
-                                                                                            tool.name
-                                                                                        }
-                                                                                    </p>
-                                                                                    <p className="text-xs opacity-80">
-                                                                                        {
-                                                                                            tool.description
-                                                                                        }
-                                                                                    </p>
-                                                                                </TooltipContent>
-                                                                            </Tooltip>
-                                                                        );
-                                                                    },
-                                                                )}
-                                                            </div>
-                                                        </div>
-                                                    )}
-                                                </>
-                                            </div>
-                                        );
-                                    })}
-                                </TooltipProvider>
-                            </div>
+                            {uploadedImage && doc ? (
+                                <span
+                                    className={styles.documentName}
+                                    title={fileName ?? undefined}
+                                >
+                                    <span className={styles.documentStem}>
+                                        {doc.stem}
+                                    </span>
+                                    <span className={styles.documentExtension}>
+                                        {doc.extension}
+                                    </span>
+                                </span>
+                            ) : (
+                                <span className={styles.documentEmpty}>
+                                    Untitled
+                                </span>
+                            )}
+                        </p>
+                        <div className={styles.barActions}>
+                            <ExportMenu
+                                disabled={!processedImage || busy}
+                                exporting={exportingFormat}
+                                onExport={handleExport}
+                            />
                         </div>
+                    </header>
 
-                        {/* ======= RIGHT PANEL — Status & History ======= */}
-                        <aside className="editor-panel p-5 lg:sticky lg:top-20 space-y-6">
-                            {/* Processing Status */}
-                            <div>
-                                <div className="flex items-center gap-2 mb-4">
-                                    <Layers className="w-4 h-4 text-muted-foreground" />
-                                    <h3 className="text-sm font-semibold text-foreground">
-                                        Processing
-                                    </h3>
-                                </div>
-
-                                {isApplying && !currentJob ? (
-                                    <LoadingState
-                                        label="Checking credits…"
-                                        className="justify-start py-3"
+                    <section className={styles.stageColumn} aria-label="Canvas">
+                        <CanvasEditor
+                            originalImage={uploadedImage || null}
+                            processedImage={processedImage}
+                            editCount={editCount}
+                            isProcessing={isProcessing}
+                            sizes={sizes}
+                            onImageSize={recordSize}
+                            emptyState={
+                                <UploadZone
+                                    usage={usage}
+                                    canStartUpload={upload.canStartUpload}
+                                    checking={
+                                        upload.checkingUsage ||
+                                        upload.sessionLoading
+                                    }
+                                    isUploading={upload.isUploading}
+                                    usageError={upload.usageError}
+                                    uploadError={upload.uploadError}
+                                    onFiles={upload.handleFiles}
+                                    onChoose={openPicker}
+                                    onRetryUsage={upload.retryUsage}
+                                />
+                            }
+                            composer={
+                                promptTool && (
+                                    <PromptComposer
+                                        key={promptTool.id}
+                                        tool={promptTool}
+                                        value={promptText}
+                                        disabled={busy}
+                                        onChange={(value) => {
+                                            setPromptText(value);
+                                            trackEvent(
+                                                "editor_prompt_changed",
+                                                {
+                                                    tool_id: promptToolId,
+                                                    prompt: value,
+                                                },
+                                            );
+                                        }}
+                                        onSubmit={handlePromptSubmit}
+                                        onCancel={cancelPrompt}
                                     />
-                                ) : currentJob ? (
-                                    <div className="space-y-4">
-                                        {/* Job Info */}
-                                        <div className="flex items-center gap-3">
-                                            <div
-                                                className={`relative w-10 h-10 rounded-xl flex items-center justify-center ${
-                                                    currentJob.status ===
-                                                    "completed"
-                                                        ? "bg-primary/10"
-                                                        : currentJob.status ===
-                                                            "error"
-                                                          ? "bg-destructive/10"
-                                                          : "bg-muted"
-                                                }`}
-                                            >
-                                                {currentJob.status ===
-                                                "completed" ? (
-                                                    <CheckCircle className="w-5 h-5 text-primary" />
-                                                ) : currentJob.status ===
-                                                  "error" ? (
-                                                    <X className="w-5 h-5 text-destructive" />
-                                                ) : (
-                                                    <BrandMark className="w-5 h-5 text-primary " />
-                                                )}
-                                                {currentJob.status ===
-                                                    "processing" && (
-                                                    <div className="absolute inset-0 rounded-xl border-2 border-primary/30 " />
-                                                )}
-                                            </div>
-                                            <div className="flex-1 min-w-0">
-                                                <p className="text-sm font-medium text-foreground truncate">
-                                                    {allTools.find(
-                                                        (t) =>
-                                                            t.id ===
-                                                            currentJob.type,
-                                                    )?.name ||
-                                                        currentJob.type.replace(
-                                                            "-",
-                                                            " ",
-                                                        )}
-                                                </p>
-                                                <p className="text-xs text-muted-foreground">
-                                                    {currentJob.status ===
-                                                        "queued" &&
-                                                        "Initializing..."}
-                                                    {currentJob.status ===
-                                                        "processing" &&
-                                                        `AI processing... ${Math.round(currentJob.progress)}%`}
-                                                    {currentJob.status ===
-                                                        "completed" &&
-                                                        "Transformation complete ✨"}
-                                                    {currentJob.status ===
-                                                        "error" &&
-                                                        "Processing failed"}
-                                                </p>
-                                            </div>
-                                        </div>
+                                )
+                            }
+                        />
+                    </section>
 
-                                        {/* Progress Bar */}
-                                        {(currentJob.status === "processing" ||
-                                            currentJob.status === "queued") && (
-                                            <div className="space-y-2">
-                                                <div className="relative">
-                                                    <Progress
-                                                        value={
-                                                            currentJob.status ===
-                                                            "queued"
-                                                                ? undefined
-                                                                : currentJob.progress
-                                                        }
-                                                        className="h-1.5"
-                                                    />
-                                                    {currentJob.status ===
-                                                        "queued" && (
-                                                        <div className="absolute inset-0 h-1.5 rounded-full overflow-hidden">
-                                                            <div className="w-full h-full shimmer" />
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            </div>
-                                        )}
-
-                                        {/* Status Steps */}
-                                        <div className="flex items-center justify-center gap-1">
-                                            {getStatusSteps().map((step, i) => (
-                                                <div
-                                                    key={step.label}
-                                                    className="flex items-center gap-1"
-                                                >
-                                                    <div
-                                                        className={`flex items-center gap-1 px-1 py-0.5 rounded-md text-[10px] font-medium whitespace-nowrap ${
-                                                            step.done
-                                                                ? "bg-primary/10 text-primary"
-                                                                : step.active
-                                                                  ? "bg-muted text-foreground"
-                                                                  : "text-muted-foreground"
-                                                        }`}
-                                                    >
-                                                        {step.done &&
-                                                        !step.active ? (
-                                                            <CheckCircle className="w-2.5 h-2.5" />
-                                                        ) : step.active ? (
-                                                            <BrandMark className="w-2.5 h-2.5 " />
-                                                        ) : (
-                                                            <Clock className="w-2.5 h-2.5" />
-                                                        )}
-                                                        {step.label}
-                                                    </div>
-                                                    {i < 2 && (
-                                                        <div className="w-1.5 h-px bg-border" />
-                                                    )}
-                                                </div>
-                                            ))}
-                                        </div>
-                                    </div>
-                                ) : (
-                                    <div className="flex flex-col items-center justify-center py-6 text-center">
-                                        <div className="w-10 h-10 rounded-xl bg-muted flex items-center justify-center mb-3">
-                                            <Sparkles className="w-5 h-5 text-muted-foreground" />
-                                        </div>
-                                        <p className="text-xs text-muted-foreground leading-relaxed">
-                                            Upload an image and pick a tool
-                                            <br />
-                                            to start editing
-                                        </p>
-                                    </div>
-                                )}
-                            </div>
-
-                            {/* Divider */}
-                            <div className="h-px bg-border" />
-
-                            {/* Edit History */}
-                            <div>
-                                <div className="flex items-center gap-2 mb-3">
-                                    <Clock className="w-4 h-4 text-muted-foreground" />
-                                    <h4 className="text-sm font-semibold text-foreground">
-                                        History
-                                    </h4>
-                                    {editHistory.length > 0 && (
-                                        <Badge
-                                            variant="secondary"
-                                            className="text-[10px] px-1.5 py-0"
-                                        >
-                                            {editHistory.length}
-                                        </Badge>
-                                    )}
-                                </div>
-
-                                {editHistory.length > 0 ? (
-                                    <div className="space-y-2">
-                                        <>
-                                            {editHistory.map((job) => (
-                                                <div
-                                                    key={job.id}
-                                                    className="flex items-center gap-2.5 px-3 py-2 rounded-lg bg-muted/40 hover:bg-muted/60  cursor-default"
-                                                >
-                                                    <CheckCircle className="w-3.5 h-3.5 text-primary shrink-0" />
-                                                    <span className="text-xs text-foreground truncate flex-1">
-                                                        {allTools.find(
-                                                            (t) =>
-                                                                t.id ===
-                                                                job.type,
-                                                        )?.name ||
-                                                            job.type.replace(
-                                                                "-",
-                                                                " ",
-                                                            )}
-                                                    </span>
-                                                    <span className="text-[10px] text-primary shrink-0">
-                                                        -
-                                                        {CREDIT_COSTS[
-                                                            job.type
-                                                        ] || 0}{" "}
-                                                        cr
-                                                    </span>
-                                                </div>
-                                            ))}
-                                        </>
-                                    </div>
-                                ) : (
-                                    <p className="text-xs text-muted-foreground text-center py-4">
-                                        No edits yet
-                                    </p>
-                                )}
-                            </div>
-
-                            {/* Download Section */}
-                            <>
-                                {processedImage && (
-                                    <div>
-                                        <div className="h-px bg-border mb-6" />
-                                        <div className="space-y-2">
-                                            <Button
-                                                variant="default"
-                                                onClick={() =>
-                                                    handleExport("png")
-                                                }
-                                                disabled={
-                                                    exportingFormat !== null ||
-                                                    isProcessing
-                                                }
-                                                aria-busy={
-                                                    exportingFormat === "png"
-                                                }
-                                                className="w-full gap-2 cursor-pointer"
-                                            >
-                                                <Download className="w-4 h-4" />
-                                                {exportingFormat === "png"
-                                                    ? "Preparing PNG…"
-                                                    : "Download PNG"}
-                                            </Button>
-                                            <Button
-                                                variant="outline"
-                                                onClick={() =>
-                                                    handleExport("jpg")
-                                                }
-                                                disabled={
-                                                    exportingFormat !== null ||
-                                                    isProcessing
-                                                }
-                                                aria-busy={
-                                                    exportingFormat === "jpg"
-                                                }
-                                                className="w-full gap-2 cursor-pointer"
-                                            >
-                                                <Download className="w-4 h-4" />
-                                                {exportingFormat === "jpg"
-                                                    ? "Preparing JPG…"
-                                                    : "Download JPG"}
-                                            </Button>
-                                        </div>
-                                    </div>
-                                )}
-                            </>
-                        </aside>
+                    <div className={styles.status}>
+                        <p
+                            className={styles.statusMessage}
+                            data-tone={status.tone}
+                            role="status"
+                            aria-atomic="true"
+                        >
+                            {status.tone === "done" && (
+                                <Check size={14} aria-hidden />
+                            )}
+                            {status.tone === "error" && (
+                                <CircleAlert size={14} aria-hidden />
+                            )}
+                            {status.tone === "busy" && (
+                                <BrandMark
+                                    width={14}
+                                    height={14}
+                                    aria-hidden="true"
+                                />
+                            )}
+                            {status.text}
+                        </p>
+                        {status.progress !== undefined ? (
+                            <span className={styles.preserved} aria-hidden>
+                                <Progress
+                                    value={status.progress}
+                                    className={styles.statusProgress}
+                                />
+                                <span className={styles.percent}>
+                                    {Math.round(status.progress)}%
+                                </span>
+                            </span>
+                        ) : (
+                            uploadedImage && (
+                                <span className={styles.preserved}>
+                                    <ShieldCheck size={14} aria-hidden />
+                                    <span>Original preserved</span>
+                                </span>
+                            )
+                        )}
                     </div>
+
+                    <ToolRail
+                        plan={userPlan}
+                        balance={
+                            isAuthenticated && usage
+                                ? usage.creditsRemaining
+                                : null
+                        }
+                        activeEffects={activeEffects}
+                        pendingToolId={promptTool ? promptTool.id : null}
+                        disabled={!uploadedImage || busy}
+                        collapsed={collapsedCategories}
+                        onToggleCategory={toggleCategory}
+                        onSelect={handleToolClick}
+                    />
+
+                    <EditPanel
+                        image={uploadedImage || null}
+                        fileName={fileName}
+                        imageSize={
+                            uploadedImage ? sizes[uploadedImage] : undefined
+                        }
+                        stack={Array.from(activeEffects, (id) => ({
+                            id,
+                            prompt: effectPrompts[id],
+                        }))}
+                        history={editHistory}
+                        busy={busy || upload.isUploading}
+                        canReplace={upload.canStartUpload}
+                        usage={usage}
+                        isAuthenticated={isAuthenticated}
+                        onReplace={openPicker}
+                        onRemovePhoto={clearImage}
+                        onRemoveEffect={handleToolClick}
+                    />
                 </div>
-            </section>
-            <Footer />
-        </>
+            </div>
+
+            <input
+                ref={fileInput}
+                type="file"
+                accept="image/*"
+                hidden
+                tabIndex={-1}
+                aria-hidden
+                disabled={!upload.canStartUpload}
+                onClick={() => trackEvent("image_picker_opened")}
+                onChange={(event) => {
+                    const files = Array.from(event.target.files || []);
+                    // Reset so choosing the same file again (to retry) fires.
+                    event.target.value = "";
+                    upload.handleFiles(files, "file_picker");
+                }}
+            />
+
+            <Suspense fallback={null}>
+                <UpgradeFromQuery
+                    isAuthenticated={isAuthenticated}
+                    onUsage={setUsage}
+                    onUpgrade={upload.setSelectedPlan}
+                />
+            </Suspense>
+
+            <PaymentModal
+                isOpen={upload.selectedPlan !== null}
+                onClose={upload.closePaymentModal}
+                creditsRemaining={usage?.creditsRemaining ?? 0}
+                uploadCount={usage?.uploadCount ?? 0}
+                uploadLimit={usage?.uploadLimit ?? 3}
+                plan={upload.selectedPlan ?? undefined}
+                currentPlan={(usage?.plan as PlanType) || "Free"}
+                isAuthenticated={isAuthenticated}
+            />
+        </main>
     );
 }

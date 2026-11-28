@@ -45,7 +45,7 @@ Images are uploaded to ImageKit (`pixsuite-uploads` folder). Edits are applied b
 - AI drop shadow (`e-dropshadow`)
 - AI retouch (`e-retouch`)
 - AI upscale 2× (`e-upscale`)
-- Generate variations with optional prompt (`e-genvar`)
+- Generate variations (`e-genvar`)
 
 **Crop and resize**
 
