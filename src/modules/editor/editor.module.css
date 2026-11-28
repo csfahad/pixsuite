@@ -1,0 +1,1290 @@
+.page {
+    min-height: 100dvh;
+    padding-block: 88px 24px;
+    color-scheme: light;
+}
+
+:global(.dark) .page {
+    color-scheme: dark;
+}
+
+.page ::selection {
+    background: var(--home-tint);
+    color: var(--home-ink);
+}
+
+.page :is(a, button, input, textarea):focus-visible {
+    outline: 2px solid var(--home-accent);
+    outline-offset: 2px;
+    box-shadow: none;
+}
+
+.page button {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+}
+
+/* Same edges as the navbar: max-w-7xl with 64px gutters on desktop. */
+.container {
+    width: 100%;
+    max-width: 1280px;
+    margin-inline: auto;
+    padding-inline: 64px;
+}
+
+.workbench {
+    display: grid;
+    /* Equal rails; 280px keeps every tool label whole even with a classic
+       (non-overlay) scrollbar in the tools rail. */
+    grid-template-columns: 280px minmax(0, 1fr) 280px;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+        "bar bar bar"
+        "tools stage edits"
+        "status status status";
+    height: calc(100dvh - 112px);
+    min-height: 640px;
+    max-height: 1040px;
+    overflow: hidden;
+    border: 1px solid var(--home-line);
+    border-radius: 14px;
+    background: var(--home-panel);
+}
+
+/* --------------------------------------------------------------------------
+   Top bar
+   -------------------------------------------------------------------------- */
+
+.bar {
+    grid-area: bar;
+    display: flex;
+    min-width: 0;
+    height: 56px;
+    align-items: center;
+    gap: 12px;
+    padding-inline: 18px 12px;
+    border-bottom: 1px solid var(--home-line);
+}
+
+.document {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.4;
+}
+
+.documentMark {
+    flex: none;
+    width: 22px;
+    height: 22px;
+}
+
+.documentName {
+    display: flex;
+    min-width: 0;
+}
+
+.documentStem {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.documentExtension {
+    flex: none;
+    color: var(--home-muted);
+    font-weight: 400;
+}
+
+.documentEmpty {
+    color: var(--home-muted);
+    font-weight: 400;
+}
+
+.barActions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    margin-inline-start: auto;
+}
+
+.button {
+    min-height: 36px;
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.button:disabled {
+    cursor: not-allowed;
+}
+
+/* A disabled primary reads as unavailable, not as a grey call to action. */
+.button[data-variant="default"]:disabled {
+    background: var(--home-soft);
+    color: var(--home-muted);
+    opacity: 1;
+}
+
+.quietButton {
+    border: 1px solid var(--home-line);
+    background: var(--home-panel);
+    color: var(--home-ink);
+    box-shadow: none;
+}
+
+.downloadChevron {
+    margin-inline-start: -2px;
+    opacity: 0.7;
+}
+
+.menu[data-slot="dropdown-menu-content"] {
+    min-width: 216px;
+    padding: 4px;
+    border: 1px solid var(--home-line);
+    border-radius: 10px;
+    background: var(--home-panel);
+    color: var(--home-ink);
+    box-shadow: 0 12px 32px -12px rgb(0 0 0 / 22%);
+}
+
+.menuItem[data-slot="dropdown-menu-item"] {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 1px 10px;
+    min-height: 44px;
+    padding: 6px 10px;
+    border-radius: 7px;
+    cursor: pointer;
+}
+
+.menuItem[data-slot="dropdown-menu-item"]:focus,
+.menuItem[data-slot="dropdown-menu-item"][data-highlighted] {
+    background: var(--home-soft);
+    color: var(--home-ink);
+}
+
+.menuItem svg {
+    grid-row: span 2;
+    color: var(--home-muted);
+}
+
+.menuLabel {
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.3;
+}
+
+.menuHint {
+    color: var(--home-muted);
+    font-size: 12px;
+    line-height: 1.3;
+}
+
+/* --------------------------------------------------------------------------
+   Canvas column
+   -------------------------------------------------------------------------- */
+
+.stageColumn {
+    grid-area: stage;
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex-direction: column;
+    padding-inline: 16px;
+    background: var(--home-surface);
+}
+
+.canvasToolbar,
+.canvasFooter {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    color: var(--home-muted);
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.canvasToolbar {
+    min-height: 48px;
+}
+
+.canvasFooter {
+    min-height: 36px;
+}
+
+.canvasToolbar > span,
+.canvasFooter > span {
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+    gap: 6px;
+}
+
+.viewLabel strong {
+    color: var(--home-ink);
+    font-weight: 500;
+}
+
+.dimensions {
+    font-variant-numeric: tabular-nums;
+}
+
+.toggle {
+    display: inline-flex;
+    min-height: 32px;
+    align-items: center;
+    gap: 6px;
+    padding-inline: 10px;
+    border: 1px solid var(--home-line);
+    border-radius: 7px;
+    background: var(--home-panel);
+    color: var(--home-ink);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.toggle[aria-pressed="true"] {
+    border-color: transparent;
+    background: var(--home-tint);
+    color: var(--home-accent);
+}
+
+.stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    /* Nothing on the canvas may paint over the composer or footer. */
+    overflow: hidden;
+}
+
+/* Size container for the photo. The padding keeps focus rings inside the
+   clipped stage; cq units resolve against the padded content box. */
+.viewport {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 4px;
+    container-type: size;
+}
+
+.checker {
+    background-color: var(--home-panel);
+    background-image: repeating-conic-gradient(
+        var(--home-soft) 0% 25%,
+        transparent 0% 50%
+    );
+    background-size: 16px 16px;
+}
+
+.image {
+    display: block;
+    /* Not %: a grid item's percentage resolves against its auto-sized row,
+       which grows with the image, so tall photos escaped the stage. */
+    max-width: 100cqw;
+    max-height: 100cqh;
+    border-radius: 4px;
+    box-shadow: 0 0 0 1px var(--home-line);
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.compare {
+    --ratio: 4 / 3;
+    position: relative;
+    /* Fit the stage, but never upscale past the photo's real width, so
+       Compare shows the original at the same size as the single view. */
+    width: min(100cqw, calc(100cqh * (var(--ratio))), var(--natural-w, 100cqw));
+    aspect-ratio: var(--ratio);
+    /* Lets the overlay adapt to frames too small for its labels. */
+    container-type: size;
+    border-radius: 4px;
+    box-shadow: 0 0 0 1px var(--home-line);
+    cursor: ew-resize;
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+/* Only the photos are clipped; the handle may extend past a very flat or
+   very small frame instead of being cut off. */
+.compareMedia {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: inherit;
+}
+
+.compareImage {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    pointer-events: none;
+}
+
+.compareOriginal {
+    position: absolute;
+    inset: 0;
+}
+
+.compareLabels {
+    position: absolute;
+    inset: 12px 12px auto;
+    display: flex;
+    justify-content: space-between;
+    pointer-events: none;
+}
+
+.compareLabels > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 8px;
+    border-radius: 5px;
+    background: rgb(18 25 32 / 72%);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1;
+}
+
+@container (max-height: 96px) or (max-width: 200px) {
+    .compareLabels {
+        display: none;
+    }
+}
+
+.divider {
+    position: absolute;
+    inset-block: 0;
+    width: 1px;
+    background: #fff;
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 12%);
+    pointer-events: none;
+}
+
+.dividerHandle {
+    position: absolute;
+    top: 50%;
+    display: grid;
+    width: 38px;
+    height: 38px;
+    place-items: center;
+    border-radius: 50%;
+    background: #fff;
+    color: #25303a;
+    box-shadow: 0 2px 8px rgb(0 0 0 / 18%);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+
+.compareRange {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.compare:has(.compareRange:focus-visible) {
+    outline: 2px solid var(--home-accent);
+    outline-offset: 2px;
+}
+
+.compare:has(.compareRange:focus-visible) .dividerHandle {
+    outline: 3px solid var(--home-accent);
+    outline-offset: 2px;
+}
+
+.imageError {
+    display: grid;
+    justify-items: center;
+    gap: 12px;
+    max-width: 280px;
+    color: var(--home-ink);
+    font-size: 14px;
+    line-height: 1.5;
+    text-align: center;
+}
+
+.imageError > svg {
+    color: var(--home-muted);
+}
+
+/* Empty canvas: the whole stage is the drop target. */
+.dropzone {
+    position: absolute;
+    inset: 0 0 4px;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    border: 1.5px dashed color-mix(in oklab, var(--home-muted) 38%, transparent);
+    border-radius: 12px;
+    text-align: center;
+}
+
+.dropzone[data-dragging] {
+    border-color: var(--home-accent);
+    background: var(--home-tint);
+}
+
+.dropzoneBody {
+    display: grid;
+    justify-items: center;
+    max-width: 360px;
+}
+
+.dropzoneIcon {
+    display: grid;
+    width: 52px;
+    height: 52px;
+    place-items: center;
+    border: 1px solid var(--home-line);
+    border-radius: 12px;
+    background: var(--home-panel);
+    color: var(--home-accent);
+}
+
+.dropzoneTitle {
+    margin-top: 18px;
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 1.3;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+}
+
+.dropzoneText {
+    margin-top: 6px;
+    color: var(--home-muted);
+    font-size: 14px;
+    line-height: 1.5;
+    text-wrap: pretty;
+}
+
+.coarseOnly {
+    display: none;
+}
+
+.dropzoneAction {
+    min-height: 44px;
+    margin-top: 20px;
+    padding-inline: 18px;
+}
+
+.dropzoneMeta {
+    margin-top: 14px;
+    color: var(--home-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.5;
+}
+
+.dropzoneAlert {
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+    margin-top: 14px;
+    color: color-mix(in oklab, var(--destructive) 75%, var(--home-ink));
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.alertIcon {
+    display: inline;
+    margin-inline-end: 6px;
+    vertical-align: -2px;
+}
+
+.linkButton {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    padding-inline: 8px;
+    color: var(--home-ink);
+    font-weight: 500;
+    text-decoration: underline;
+    text-decoration-color: var(--home-line);
+    text-underline-offset: 4px;
+    cursor: pointer;
+}
+
+/* Prompt composer, docked under the canvas */
+.composer {
+    flex: none;
+    display: grid;
+    gap: 10px;
+    margin-top: 12px;
+    padding: 12px;
+    border: 1px solid var(--home-line);
+    border-radius: 12px;
+    background: var(--home-panel);
+}
+
+.composerHead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.composerHead label {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+.composerHead label svg {
+    flex: none;
+    color: var(--home-accent);
+}
+
+.cost {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    color: var(--home-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.composer textarea {
+    display: block;
+    width: 100%;
+    min-height: 72px;
+    padding: 10px 12px;
+    border: 1px solid var(--home-line);
+    border-radius: 8px;
+    background: var(--home-surface);
+    color: var(--home-ink);
+    font-size: 14px;
+    line-height: 1.5;
+    resize: none;
+}
+
+.composer textarea::placeholder {
+    color: var(--home-muted);
+}
+
+.composer textarea:focus-visible {
+    outline-offset: 0;
+    border-color: transparent;
+}
+
+.composerFoot {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.shortcut {
+    margin-inline-end: auto;
+    color: var(--home-muted);
+    font-size: 12px;
+}
+
+.shortcut kbd {
+    padding: 1px 5px;
+    border: 1px solid var(--home-line);
+    border-radius: 4px;
+    background: var(--home-surface);
+    font-family: inherit;
+    font-size: 11px;
+}
+
+/* --------------------------------------------------------------------------
+   Rails
+   -------------------------------------------------------------------------- */
+
+.tools,
+.edits {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--home-line) transparent;
+}
+
+.tools {
+    grid-area: tools;
+    padding: 16px 10px 20px;
+    border-right: 1px solid var(--home-line);
+}
+
+.railHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 24px;
+    padding-inline: 8px;
+}
+
+.railTitle {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+.balance {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--home-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.balance svg {
+    color: var(--home-accent);
+}
+
+.category {
+    margin-top: 12px;
+}
+
+.categoryToggle {
+    display: flex;
+    width: 100%;
+    min-height: 32px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-inline: 8px;
+    border-radius: 6px;
+    color: var(--home-muted);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.categoryToggle[aria-expanded="false"] svg {
+    transform: rotate(-90deg);
+}
+
+.toolList {
+    display: grid;
+    gap: 2px;
+    margin-top: 2px;
+}
+
+.tool {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    width: 100%;
+    min-height: 40px;
+    align-items: center;
+    gap: 10px;
+    padding-inline: 10px;
+    border-radius: 8px;
+    color: var(--home-ink);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.3;
+    text-align: left;
+    cursor: pointer;
+}
+
+.toolIcon {
+    color: var(--home-muted);
+}
+
+.toolLabel {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.toolMeta {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--home-muted);
+    font-size: 12px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+}
+
+.free {
+    color: var(--home-accent);
+    font-weight: 500;
+}
+
+.toolApplied,
+.toolRemove {
+    display: inline-flex;
+}
+
+.toolRemove {
+    display: none;
+}
+
+.tool[aria-pressed="true"] {
+    background: var(--home-tint);
+}
+
+.tool[aria-pressed="true"] :is(.toolIcon, .toolMeta) {
+    color: var(--home-accent);
+}
+
+.tool[data-pending] {
+    background: var(--home-soft);
+    box-shadow: inset 0 0 0 1px var(--home-accent);
+}
+
+.tool:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.tool[aria-disabled="true"] {
+    cursor: not-allowed;
+}
+
+.tool[aria-disabled="true"] .toolLabel {
+    color: var(--home-muted);
+}
+
+.tooltip[data-slot="tooltip-content"] {
+    max-width: 240px;
+    padding: 7px 10px;
+    border-radius: 7px;
+    font-size: 12px;
+    line-height: 1.45;
+}
+
+.tooltip strong {
+    display: block;
+    font-weight: 600;
+}
+
+.edits {
+    grid-area: edits;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    padding: 16px 16px 20px;
+    border-left: 1px solid var(--home-line);
+}
+
+.section {
+    display: grid;
+    gap: 10px;
+}
+
+.sectionHead {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 24px;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+.count {
+    display: inline-grid;
+    min-width: 20px;
+    height: 20px;
+    place-items: center;
+    padding-inline: 6px;
+    border-radius: 999px;
+    background: var(--home-soft);
+    color: var(--home-muted);
+    font-size: 11px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+}
+
+.hint {
+    color: var(--home-muted);
+    font-size: 12px;
+    line-height: 1.55;
+    text-wrap: pretty;
+}
+
+.photo {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+}
+
+.thumb {
+    width: 48px;
+    height: 48px;
+    overflow: hidden;
+    border-radius: 8px;
+    box-shadow: 0 0 0 1px var(--home-line);
+}
+
+.thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.photoText {
+    min-width: 0;
+}
+
+.photoName {
+    overflow: hidden;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.4;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.photoMeta {
+    color: var(--home-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.5;
+}
+
+.photoActions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+.photoActions .button {
+    font-size: 13px;
+}
+
+.stack,
+.history {
+    display: grid;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.stackItem {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 4px 4px 4px 8px;
+    border-radius: 8px;
+    background: var(--home-surface);
+}
+
+.stackIndex {
+    color: var(--home-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.stackText {
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.4;
+}
+
+.stackPrompt {
+    display: block;
+    overflow: hidden;
+    color: var(--home-muted);
+    font-size: 12px;
+    font-weight: 400;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.iconButton {
+    display: grid;
+    width: 32px;
+    height: 32px;
+    place-items: center;
+    border-radius: 7px;
+    color: var(--home-muted);
+    cursor: pointer;
+}
+
+.iconButton:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.historyItem {
+    display: flex;
+    min-height: 32px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-inline: 8px;
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.historyItem > span {
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+}
+
+.historyItem svg {
+    flex: none;
+    color: var(--home-accent);
+}
+
+.historyItem time,
+.historyItem .cost {
+    color: var(--home-muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.plan {
+    display: grid;
+    gap: 14px;
+    margin-top: auto;
+    padding-top: 16px;
+    border-top: 1px solid var(--home-line);
+}
+
+.planRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.planLink {
+    display: inline-flex;
+    min-height: 32px;
+    align-items: center;
+    gap: 4px;
+    color: var(--home-accent);
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.meter {
+    display: grid;
+    gap: 7px;
+}
+
+.meterLabel {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    color: var(--home-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.4;
+}
+
+.meterLabel strong {
+    color: var(--home-ink);
+    font-weight: 500;
+}
+
+.meterTrack[data-slot="progress"] {
+    height: 4px;
+    background: var(--home-soft);
+}
+
+.meterTrack [data-slot="progress-indicator"] {
+    background: var(--home-accent);
+}
+
+.meterTrack[data-full] [data-slot="progress-indicator"] {
+    background: var(--destructive);
+}
+
+/* --------------------------------------------------------------------------
+   Status bar
+   -------------------------------------------------------------------------- */
+
+.status {
+    grid-area: status;
+    display: flex;
+    min-height: 40px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding-inline: 18px;
+    border-top: 1px solid var(--home-line);
+    color: var(--home-muted);
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.statusMessage {
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+}
+
+.statusMessage > svg {
+    flex: none;
+}
+
+.statusMessage[data-tone="done"] > svg {
+    color: var(--home-accent);
+}
+
+.statusMessage[data-tone="error"] {
+    color: color-mix(in oklab, var(--destructive) 75%, var(--home-ink));
+}
+
+.statusMessage[data-tone="busy"] {
+    color: var(--home-ink);
+}
+
+.statusProgress[data-slot="progress"] {
+    width: 96px;
+    height: 4px;
+    flex: none;
+    background: var(--home-soft);
+}
+
+.statusProgress [data-slot="progress-indicator"] {
+    background: var(--home-accent);
+}
+
+.percent {
+    font-variant-numeric: tabular-nums;
+}
+
+.preserved {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+}
+
+/* --------------------------------------------------------------------------
+   States by input
+   -------------------------------------------------------------------------- */
+
+@media (hover: hover) and (pointer: fine) {
+    .tool:not(:disabled, [aria-disabled="true"]):hover,
+    .categoryToggle:hover,
+    .iconButton:not(:disabled):hover,
+    .quietButton:not(:disabled):hover,
+    .toggle[aria-pressed="false"]:hover {
+        background: var(--home-soft);
+        color: var(--home-ink);
+    }
+
+    .tool[aria-pressed="true"]:not(:disabled):hover {
+        background: var(--home-tint);
+    }
+
+    /* Applied tools toggle off: say so on hover. */
+    .tool[aria-pressed="true"]:not(:disabled):hover .toolApplied {
+        display: none;
+    }
+
+    .tool[aria-pressed="true"]:not(:disabled):hover .toolRemove {
+        display: inline-flex;
+    }
+
+    .linkButton:hover {
+        text-decoration-color: currentColor;
+    }
+
+    .planLink:hover {
+        text-decoration: underline;
+        text-underline-offset: 3px;
+    }
+}
+
+@media (pointer: coarse) {
+    .button,
+    .toggle,
+    .categoryToggle,
+    .planLink {
+        min-height: 44px;
+    }
+
+    .tool {
+        min-height: 44px;
+    }
+
+    .iconButton {
+        width: 44px;
+        height: 44px;
+    }
+
+    .finePointerOnly {
+        display: none;
+    }
+
+    .coarseOnly {
+        display: inline;
+    }
+}
+
+/* --------------------------------------------------------------------------
+   Responsive structure
+   -------------------------------------------------------------------------- */
+
+/* Tablet and small laptop: canvas full width, rails side by side below. */
+@media (max-width: 1179px) {
+    .workbench {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        grid-template-rows: auto;
+        grid-template-areas:
+            "bar bar"
+            "stage stage"
+            "status status"
+            "tools edits";
+        height: auto;
+        min-height: 0;
+        max-height: none;
+    }
+
+    .stage {
+        flex: none;
+        height: clamp(320px, 58dvh, 640px);
+    }
+
+    .stage[data-fit] {
+        height: auto;
+        aspect-ratio: var(--stage-ratio);
+        min-height: 220px;
+        max-height: 70dvh;
+    }
+
+    /* Without a fitted photo (empty, loading, error) the stage grows to fit
+       its content, so an upload error and its retry are never clipped. */
+    .stage:not([data-fit]) {
+        display: grid;
+        height: auto;
+        min-height: clamp(320px, 58dvh, 640px);
+    }
+
+    .stage:not([data-fit]) > .dropzone {
+        position: relative;
+        inset: auto;
+        margin-bottom: 4px;
+    }
+
+    .status {
+        border-bottom: 1px solid var(--home-line);
+    }
+
+    .tools,
+    .edits {
+        overflow: visible;
+    }
+
+    .edits {
+        border-left: 0;
+    }
+}
+
+@media (max-width: 1023px) {
+    .page {
+        padding-top: 80px;
+    }
+
+    .container {
+        padding-inline: 24px;
+    }
+}
+
+/* Phone: one column. */
+@media (max-width: 719px) {
+    .page {
+        padding-bottom: 16px;
+    }
+
+    .workbench {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas:
+            "bar"
+            "stage"
+            "status"
+            "tools"
+            "edits";
+        border-radius: 12px;
+    }
+
+    .bar {
+        padding-inline: 14px 8px;
+    }
+
+    .stageColumn {
+        padding-inline: 10px;
+    }
+
+    .stage {
+        height: clamp(280px, 52dvh, 520px);
+    }
+
+    .stage:not([data-fit]) {
+        min-height: clamp(280px, 52dvh, 520px);
+    }
+
+    .dropzone {
+        padding: 16px;
+    }
+
+    .dropzoneTitle {
+        margin-top: 14px;
+        font-size: 17px;
+    }
+
+    .composer textarea {
+        font-size: 16px;
+    }
+
+    .status {
+        padding-inline: 14px;
+    }
+
+    .tools {
+        border-right: 0;
+        border-bottom: 1px solid var(--home-line);
+    }
+
+    .edits {
+        padding-inline: 14px;
+    }
+}
+
+@media (max-width: 400px) {
+    .preserved {
+        display: none;
+    }
+
+    .downloadLabel {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+}

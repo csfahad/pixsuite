@@ -1,232 +1,379 @@
-import { BrandMark } from "@/components/brand/logo";
-import { useState } from "react";
-import { Eye, EyeOff, Maximize2 } from "lucide-react";
-import { LoadingState } from "@/components/loading-state";
+"use client";
+
+import {
+    useId,
+    useRef,
+    useState,
+    type CSSProperties,
+    type PointerEvent,
+    type ReactNode,
+    type SyntheticEvent,
+} from "react";
+import { ArrowLeftRight, Check, Columns2, ImageOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { trackEvent } from "@/lib/analytics";
+import { numberFormat } from "./tools";
+import styles from "./editor.module.css";
+
+export interface ImageSize {
+    width: number;
+    height: number;
+}
 
 interface CanvasEditorProps {
     originalImage: string | null;
     processedImage: string | null;
+    editCount: number;
     isProcessing: boolean;
-    processingLabel?: string;
+    sizes: Record<string, ImageSize>;
+    onImageSize: (src: string, size: ImageSize) => void;
+    emptyState: ReactNode;
+    composer?: ReactNode;
+}
+
+const START_POSITION = 50;
+
+function formatSize(size?: ImageSize) {
+    return size
+        ? `${numberFormat.format(size.width)} × ${numberFormat.format(size.height)}`
+        : null;
+}
+
+function withRetry(src: string, attempt: number) {
+    if (!attempt) return src;
+    return `${src}${src.includes("?") ? "&" : "?"}_r=${attempt}`;
 }
 
 export default function CanvasEditor({
     originalImage,
     processedImage,
+    editCount,
     isProcessing,
-    processingLabel = "Applying edit…",
+    sizes,
+    onImageSize,
+    emptyState,
+    composer,
 }: CanvasEditorProps) {
-    const [showComparison, setShowComparison] = useState(false);
-    const [sliderPosition, setSliderPosition] = useState(50);
+    const rangeId = useId();
+    const [comparing, setComparing] = useState(false);
+    const [failedSrc, setFailedSrc] = useState<string | null>(null);
+    const [retry, setRetry] = useState({ src: "", attempt: 0 });
 
-    const handleSliderMove = (e: React.MouseEvent<HTMLDivElement>) => {
-        if (e.buttons !== 1) return; // only respond to left-click drag
-        const rect = e.currentTarget.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const percentage = Math.max(0, Math.min(100, (x / rect.width) * 100));
-        setSliderPosition(percentage);
+    const frameRef = useRef<HTMLDivElement>(null);
+    const originalRef = useRef<HTMLDivElement>(null);
+    const dividerRef = useRef<HTMLDivElement>(null);
+    const handleRef = useRef<HTMLSpanElement>(null);
+    const rangeRef = useRef<HTMLInputElement>(null);
+    const position = useRef(START_POSITION);
+    const activePointer = useRef<number | null>(null);
+
+    const shownSrc = processedImage || originalImage;
+    const hasEdit =
+        !!originalImage && !!processedImage && processedImage !== originalImage;
+    const showCompare = comparing && hasEdit;
+    const failed =
+        !!failedSrc &&
+        (failedSrc === shownSrc ||
+            (showCompare && failedSrc === originalImage));
+
+    const source = (src: string) =>
+        retry.src === src ? withRetry(src, retry.attempt) : src;
+
+    const recordSize =
+        (src: string) => (event: SyntheticEvent<HTMLImageElement>) => {
+            const { naturalWidth, naturalHeight } = event.currentTarget;
+            if (naturalWidth && naturalHeight)
+                onImageSize(src, {
+                    width: naturalWidth,
+                    height: naturalHeight,
+                });
+        };
+
+    const moveDivider = (value: number) => {
+        const next = Math.max(0, Math.min(100, value));
+        position.current = next;
+        if (originalRef.current)
+            originalRef.current.style.clipPath = `inset(0 ${100 - next}% 0 0)`;
+        if (dividerRef.current) dividerRef.current.style.left = `${next}%`;
+        if (handleRef.current)
+            handleRef.current.style.left = `clamp(20px, ${next}%, calc(100% - 20px))`;
+        if (rangeRef.current) rangeRef.current.value = String(next);
     };
 
-    const handleSliderClick = (e: React.MouseEvent<HTMLDivElement>) => {
-        const rect = e.currentTarget.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const percentage = Math.max(0, Math.min(100, (x / rect.width) * 100));
-        setSliderPosition(percentage);
+    const trackPointer = (event: PointerEvent<HTMLDivElement>) => {
+        if (activePointer.current !== event.pointerId || !frameRef.current)
+            return;
+        const bounds = frameRef.current.getBoundingClientRect();
+        moveDivider(((event.clientX - bounds.left) / bounds.width) * 100);
+    };
+
+    const startDrag = (event: PointerEvent<HTMLDivElement>) => {
+        if (
+            !event.isPrimary ||
+            event.button !== 0 ||
+            activePointer.current !== null
+        )
+            return;
+        activePointer.current = event.pointerId;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        rangeRef.current?.focus({ preventScroll: true });
+        trackPointer(event);
+    };
+
+    const endDrag = (event: PointerEvent<HTMLDivElement>) => {
+        if (activePointer.current !== event.pointerId) return;
+        activePointer.current = null;
+        if (event.currentTarget.hasPointerCapture(event.pointerId))
+            event.currentTarget.releasePointerCapture(event.pointerId);
         trackEvent("editor_comparison_adjusted", {
-            position_percent: percentage,
-            input: "mouse",
+            position_percent: position.current,
+            input: event.pointerType === "touch" ? "touch" : "mouse",
             original_image_url: originalImage,
             processed_image_url: processedImage,
         });
     };
 
-    const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
-        const touch = e.touches[0];
-        const rect = e.currentTarget.getBoundingClientRect();
-        const x = touch.clientX - rect.left;
-        const percentage = Math.max(0, Math.min(100, (x / rect.width) * 100));
-        setSliderPosition(percentage);
+    const toggleCompare = () => {
+        trackEvent("editor_comparison_toggled", {
+            enabled: !comparing,
+            original_image_url: originalImage,
+            processed_image_url: processedImage,
+        });
+        position.current = START_POSITION;
+        setComparing(!comparing);
     };
 
-    if (!originalImage) {
-        return (
-            <div className="editor-panel aspect-4/3 flex items-center justify-center canvas-checkerboard">
-                <div className="text-center px-8">
-                    {/* Animated icon */}
-                    <div className="w-20 h-20 mx-auto mb-5 rounded-2xl bg-muted/80 flex items-center justify-center border border-border">
-                        <div>
-                            <Maximize2 className="w-8 h-8 text-muted-foreground" />
+    const retryImage = () => {
+        if (!failedSrc) return;
+        setRetry((current) => ({
+            src: failedSrc,
+            attempt: current.src === failedSrc ? current.attempt + 1 : 1,
+        }));
+        setFailedSrc(null);
+    };
+
+    const originalSize = originalImage ? sizes[originalImage] : undefined;
+    const shownSize = shownSrc ? sizes[shownSrc] : undefined;
+    const ratio = originalSize
+        ? `${originalSize.width} / ${originalSize.height}`
+        : "4 / 3";
+
+    let dimensions: string | null = formatSize(shownSize);
+    if (showCompare && originalSize && shownSize) {
+        dimensions =
+            formatSize(originalSize) === formatSize(shownSize)
+                ? formatSize(shownSize)
+                : `${formatSize(originalSize)} → ${formatSize(shownSize)}`;
+    }
+
+    // Stacked layouts size the stage to the photo instead of a fixed box.
+    const fitSize =
+        originalImage && !failed
+            ? ((showCompare ? originalSize : shownSize) ?? originalSize)
+            : undefined;
+
+    let view: ReactNode;
+    if (!originalImage || !shownSrc) {
+        view = emptyState;
+    } else if (failed) {
+        view = (
+            <div className={styles.viewport}>
+                <div className={styles.imageError} role="alert">
+                    <ImageOff size={22} aria-hidden />
+                    <p>
+                        {hasEdit
+                            ? "The edited image couldn’t load."
+                            : "This photo couldn’t load."}
+                    </p>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        className={`${styles.button} ${styles.quietButton}`}
+                        onClick={retryImage}
+                    >
+                        Try again
+                    </Button>
+                </div>
+            </div>
+        );
+    } else if (showCompare && processedImage) {
+        view = (
+            <div className={styles.viewport}>
+                <div
+                    ref={frameRef}
+                    className={`${styles.compare} ${styles.checker}`}
+                    style={
+                        {
+                            "--ratio": ratio,
+                            // Never larger than the single view shows it.
+                            "--natural-w": originalSize
+                                ? `${originalSize.width}px`
+                                : undefined,
+                        } as CSSProperties
+                    }
+                    onPointerDown={startDrag}
+                    onPointerMove={trackPointer}
+                    onPointerUp={endDrag}
+                    onPointerCancel={endDrag}
+                    onLostPointerCapture={() => {
+                        activePointer.current = null;
+                    }}
+                >
+                    <div className={styles.compareMedia}>
+                        <img
+                            src={source(processedImage)}
+                            alt="Edited photo"
+                            className={styles.compareImage}
+                            draggable={false}
+                            onLoad={recordSize(processedImage)}
+                            onError={() => setFailedSrc(processedImage)}
+                        />
+                        <div
+                            ref={originalRef}
+                            className={styles.compareOriginal}
+                            style={{
+                                clipPath: `inset(0 ${100 - START_POSITION}% 0 0)`,
+                            }}
+                        >
+                            <img
+                                src={source(originalImage)}
+                                alt="Original photo"
+                                className={styles.compareImage}
+                                draggable={false}
+                                onLoad={recordSize(originalImage)}
+                                onError={() => setFailedSrc(originalImage)}
+                            />
                         </div>
                     </div>
-                    <h3 className="text-lg font-semibold text-foreground mb-2">
-                        Ready for Magic
-                    </h3>
-                    <p className="text-sm text-muted-foreground max-w-[240px] mx-auto leading-relaxed">
-                        Upload a photo from the sidebar to start editing with AI
-                    </p>
+                    <div className={styles.compareLabels} aria-hidden>
+                        <span>Original</span>
+                        <span>
+                            Edited
+                            <Check size={11} />
+                        </span>
+                    </div>
+                    <div
+                        ref={dividerRef}
+                        className={styles.divider}
+                        style={{ left: `${START_POSITION}%` }}
+                        aria-hidden
+                    />
+                    <span
+                        ref={handleRef}
+                        className={styles.dividerHandle}
+                        style={{
+                            left: `clamp(20px, ${START_POSITION}%, calc(100% - 20px))`,
+                        }}
+                        aria-hidden
+                    >
+                        <ArrowLeftRight size={17} />
+                    </span>
+                    <input
+                        ref={rangeRef}
+                        id={rangeId}
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={1}
+                        defaultValue={START_POSITION}
+                        className={styles.compareRange}
+                        aria-label="Compare original and edited photo"
+                        onInput={(event) =>
+                            moveDivider(Number(event.currentTarget.value))
+                        }
+                        onKeyUp={(event) => {
+                            if (!event.key.startsWith("Arrow")) return;
+                            trackEvent("editor_comparison_adjusted", {
+                                position_percent: position.current,
+                                input: "keyboard",
+                                original_image_url: originalImage,
+                                processed_image_url: processedImage,
+                            });
+                        }}
+                    />
                 </div>
+            </div>
+        );
+    } else {
+        view = (
+            <div className={styles.viewport}>
+                <img
+                    key={shownSrc}
+                    src={source(shownSrc)}
+                    alt={hasEdit ? "Edited photo" : "Original photo"}
+                    className={`${styles.image} ${styles.checker}`}
+                    draggable={false}
+                    fetchPriority="high"
+                    onLoad={recordSize(shownSrc)}
+                    onError={() => setFailedSrc(shownSrc)}
+                />
             </div>
         );
     }
 
     return (
-        <div className="space-y-3">
-            {/* Canvas Container */}
-            <div className="relative editor-panel overflow-hidden aspect-4/3">
-                {/* Processing Overlay */}
-                <>
-                    {isProcessing && (
-                        <div className="absolute inset-0 bg-background/60 backdrop-blur-md z-10 flex items-center justify-center">
-                            <LoadingState label={processingLabel} />
-                        </div>
-                    )}
-                </>
-
-                {showComparison && processedImage ? (
-                    /* Before/After Comparison */
-                    <div
-                        className="relative w-full h-full cursor-ew-resize select-none"
-                        style={{ touchAction: "pan-y" }}
-                        onMouseMove={handleSliderMove}
-                        onClick={handleSliderClick}
-                        onTouchMove={handleTouchMove}
-                        onTouchEnd={() =>
-                            trackEvent("editor_comparison_adjusted", {
-                                position_percent: sliderPosition,
-                                input: "touch",
-                                original_image_url: originalImage,
-                                processed_image_url: processedImage,
-                            })
-                        }
-                    >
-                        {/* Original */}
-                        <div className="absolute inset-0">
-                            <img
-                                src={originalImage}
-                                alt="Original"
-                                className="w-full h-full object-contain"
-                                draggable={false}
-                            />
-                        </div>
-
-                        {/* Processed */}
-                        <div
-                            className="absolute inset-0 overflow-hidden"
-                            style={{
-                                clipPath: `inset(0 ${100 - sliderPosition}% 0 0)`,
-                            }}
-                        >
-                            <img
-                                src={processedImage}
-                                alt="Processed"
-                                className="w-full h-full object-contain"
-                                draggable={false}
-                            />
-                        </div>
-
-                        {/* Slider Line */}
-                        <div
-                            className="absolute top-0 bottom-0 w-0.5 bg-foreground/80"
-                            style={{
-                                left: `${sliderPosition}%`,
-                                transform: "translateX(-50%)",
-                            }}
-                        >
-                            {/* Slider Handle */}
-                            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-foreground shadow-xl flex items-center justify-center cursor-grab active:cursor-grabbing">
-                                <div className="flex items-center gap-0.5">
-                                    <div className="w-0.5 h-4 bg-background rounded-full" />
-                                    <div className="w-0.5 h-4 bg-background rounded-full" />
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Labels */}
-                        <div className="absolute bottom-4 left-4 px-2.5 py-1 rounded-md bg-foreground/80 text-background text-[10px] font-semibold uppercase tracking-wider backdrop-blur-sm">
-                            Before
-                        </div>
-                        <div className="absolute bottom-4 right-4 px-2.5 py-1 rounded-md bg-primary text-primary-foreground text-[10px] font-semibold uppercase tracking-wider">
-                            After
-                        </div>
-                    </div>
-                ) : (
-                    /* Single Image View */
-                    <>
-                        <div
-                            key={processedImage || originalImage}
-                            className="w-full h-full"
-                        >
-                            <img
-                                src={processedImage || originalImage}
-                                alt={processedImage ? "Processed" : "Original"}
-                                className="w-full h-full object-contain"
-                                loading="eager"
-                            />
-                        </div>
-                    </>
-                )}
-
-                {/* Overlay Controls */}
-                <>
-                    {processedImage && !isProcessing && (
-                        <div className="absolute top-3 right-3">
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => {
-                                    trackEvent("editor_comparison_toggled", {
-                                        enabled: !showComparison,
-                                        original_image_url: originalImage,
-                                        processed_image_url: processedImage,
-                                    });
-                                    setShowComparison(!showComparison);
-                                }}
-                                className="glass bg-background/40 border-foreground/10 text-foreground hover:bg-background/60 backdrop-blur-xl gap-1.5 text-xs cursor-pointer"
-                            >
-                                {showComparison ? (
-                                    <>
-                                        <EyeOff className="h-3.5 w-3.5" />
-                                        Hide Compare
-                                    </>
-                                ) : (
-                                    <>
-                                        <Eye className="h-3.5 w-3.5" />
-                                        Compare
-                                    </>
-                                )}
-                            </Button>
-                        </div>
-                    )}
-                </>
-            </div>
-
-            {/* Status Strip */}
-            <div className="text-center py-1">
-                <>
-                    {isProcessing ? (
-                        <p
-                            key="processing"
-                            className="text-xs text-primary font-medium flex items-center justify-center gap-1.5"
-                        >
-                            <BrandMark className="w-3 h-3 " />
-                            Processing with AI...
-                        </p>
-                    ) : processedImage ? (
-                        <p
-                            key="done"
-                            className="text-xs text-primary font-medium"
-                        >
-                            ✨ Magic applied! Compare or export your result
-                        </p>
+        <>
+            <div className={styles.canvasToolbar}>
+                <span className={styles.viewLabel}>
+                    {!originalImage ? null : hasEdit ? (
+                        <>
+                            <strong>Edited</strong>
+                            {editCount > 0 &&
+                                ` · ${editCount} ${editCount === 1 ? "edit" : "edits"}`}
+                        </>
                     ) : (
-                        <p key="idle" className="text-xs text-muted-foreground">
-                            Select a tool below to start editing
-                        </p>
+                        <strong>Original</strong>
                     )}
-                </>
+                </span>
+                {hasEdit && !isProcessing && (
+                    <button
+                        type="button"
+                        className={styles.toggle}
+                        aria-pressed={showCompare}
+                        aria-controls={showCompare ? rangeId : undefined}
+                        onClick={toggleCompare}
+                    >
+                        <Columns2 size={14} aria-hidden />
+                        Compare
+                    </button>
+                )}
             </div>
-        </div>
+
+            <div
+                className={styles.stage}
+                aria-busy={isProcessing}
+                data-fit={fitSize ? "" : undefined}
+                style={
+                    fitSize
+                        ? ({
+                              "--stage-ratio": `${fitSize.width} / ${fitSize.height}`,
+                          } as CSSProperties)
+                        : undefined
+                }
+            >
+                {view}
+            </div>
+
+            {composer}
+
+            <div className={styles.canvasFooter}>
+                <span>
+                    {showCompare && !failed && (
+                        <>
+                            <ArrowLeftRight size={12} aria-hidden />
+                            <span className={styles.finePointerOnly}>
+                                Drag or use arrow keys to compare
+                            </span>
+                            <span className={styles.coarseOnly}>
+                                Drag to compare
+                            </span>
+                        </>
+                    )}
+                </span>
+                {originalImage && dimensions && (
+                    <span className={styles.dimensions}>{dimensions}</span>
+                )}
+            </div>
+        </>
     );
 }
