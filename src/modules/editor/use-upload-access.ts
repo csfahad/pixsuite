@@ -42,11 +42,6 @@ export interface UploadedFile {
     name: string;
 }
 
-/**
- * Upload authorization, quota checks and the ImageKit upload itself.
- * Moved out of the old sidebar upload zone so the canvas can own the drop
- * target; behaviour and analytics are unchanged.
- */
 export function useUploadAccess({
     onUploaded,
     busy,
@@ -61,6 +56,8 @@ export function useUploadAccess({
     const [selectedPlan, setSelectedPlan] = useState<PaidPlan | null>(null);
 
     const [isUploading, setIsUploading] = useState(false);
+    const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+    const [uploadingName, setUploadingName] = useState<string | null>(null);
     const [checkingUsage, setCheckingUsage] = useState(true);
     const [usageError, setUsageError] = useState<string | null>(null);
     const [uploadError, setUploadError] = useState<string | null>(null);
@@ -184,6 +181,12 @@ export function useUploadAccess({
                 token,
                 signature,
                 publicKey,
+                onProgress: (event) => {
+                    if (!event.lengthComputable || !event.total) return;
+                    setUploadProgress(
+                        Math.round((event.loaded / event.total) * 100),
+                    );
+                },
             });
             if (!result.url) throw new Error("Upload returned no image URL");
             return result.url;
@@ -220,6 +223,8 @@ export function useUploadAccess({
             trackEvent("image_upload_started", properties);
             uploadInFlight.current = true;
             setIsUploading(true);
+            setUploadingName(imageFile.name);
+            setUploadProgress(null);
 
             try {
                 const auth = await getUploadAuthParams();
@@ -249,6 +254,8 @@ export function useUploadAccess({
             } finally {
                 uploadInFlight.current = false;
                 setIsUploading(false);
+                setUploadingName(null);
+                setUploadProgress(null);
             }
         } else if (files.length > 0) {
             trackEvent("image_upload_blocked", {
@@ -278,6 +285,8 @@ export function useUploadAccess({
         usageError,
         uploadError,
         isUploading,
+        uploadProgress,
+        uploadingName,
         sessionLoading,
         canStartUpload,
         handleFiles,

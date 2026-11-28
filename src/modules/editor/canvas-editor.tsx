@@ -10,7 +10,9 @@ import {
     type SyntheticEvent,
 } from "react";
 import { ArrowLeftRight, Check, Columns2, ImageOff } from "lucide-react";
+import { BrandMark } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
 import { trackEvent } from "@/lib/analytics";
 import { numberFormat } from "./tools";
 import styles from "./editor.module.css";
@@ -29,6 +31,12 @@ interface CanvasEditorProps {
     onImageSize: (src: string, size: ImageSize) => void;
     emptyState: ReactNode;
     composer?: ReactNode;
+    activity?: CanvasActivity | null;
+}
+
+export interface CanvasActivity {
+    label: string;
+    progress?: number;
 }
 
 const START_POSITION = 50;
@@ -53,6 +61,7 @@ export default function CanvasEditor({
     onImageSize,
     emptyState,
     composer,
+    activity,
 }: CanvasEditorProps) {
     const rangeId = useId();
     const [comparing, setComparing] = useState(false);
@@ -341,7 +350,7 @@ export default function CanvasEditor({
 
             <div
                 className={styles.stage}
-                aria-busy={isProcessing}
+                aria-busy={isProcessing || !!activity}
                 data-fit={fitSize ? "" : undefined}
                 style={
                     fitSize
@@ -352,6 +361,26 @@ export default function CanvasEditor({
                 }
             >
                 {view}
+                {originalImage && activity && (
+                    // Announced by the status bar; visual only here.
+                    <div className={styles.activity} aria-hidden>
+                        <div className={styles.activityCard}>
+                            <span className={styles.activityLabel}>
+                                <BrandMark width={16} height={16} />
+                                {activity.label}
+                            </span>
+                            {activity.progress !== undefined && (
+                                <span className={styles.activityProgress}>
+                                    <Progress
+                                        value={activity.progress}
+                                        className={styles.meterTrack}
+                                    />
+                                    {Math.round(activity.progress)}%
+                                </span>
+                            )}
+                        </div>
+                    </div>
+                )}
             </div>
 
             {composer}

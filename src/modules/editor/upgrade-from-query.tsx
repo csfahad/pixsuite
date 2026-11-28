@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { useSearchParams } from "next/navigation";
-import { useAppRouter as useRouter } from "@/components/navigation-feedback";
+import { useRouter, useSearchParams } from "next/navigation";
 import { isPaidPlan, isUpgrade, type PaidPlan } from "@/lib/plans";
 import type { UsageData } from "./use-upload-access";
 

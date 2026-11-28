@@ -4,6 +4,7 @@ import { ArrowRight, Check, ImageUp, Trash2, X } from "lucide-react";
 import Link from "@/components/navigation-link";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
+import { Skeleton } from "@/components/ui/skeleton";
 import type { ImageSize } from "./canvas-editor";
 import { TOOLS_BY_ID, numberFormat } from "./tools";
 import type { UsageData } from "./use-upload-access";
@@ -29,6 +30,7 @@ interface EditPanelProps {
     busy: boolean;
     canReplace: boolean;
     usage: UsageData | null;
+    usageLoading: boolean;
     isAuthenticated: boolean;
     onReplace: () => void;
     onRemovePhoto: () => void;
@@ -78,6 +80,7 @@ export default function EditPanel({
     busy,
     canReplace,
     usage,
+    usageLoading,
     isAuthenticated,
     onReplace,
     onRemovePhoto,
@@ -243,6 +246,17 @@ export default function EditPanel({
                 </section>
             )}
 
+            {!usage && usageLoading && (
+                <section
+                    className={styles.plan}
+                    aria-label="Plan usage"
+                    aria-busy="true"
+                >
+                    <Skeleton className={styles.planSkeleton} />
+                    <Skeleton className={styles.meterSkeleton} />
+                    <Skeleton className={styles.meterSkeleton} />
+                </section>
+            )}
             {usage && (
                 <section className={styles.plan} aria-label="Plan usage">
                     <div className={styles.planRow}>

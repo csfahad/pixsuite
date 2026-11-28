@@ -4,6 +4,7 @@ import { useState, type DragEvent } from "react";
 import { CircleAlert, ImagePlus, Upload } from "lucide-react";
 import Link from "@/components/navigation-link";
 import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
 import type { UploadSource, UsageData } from "./use-upload-access";
 import styles from "./editor.module.css";
 
@@ -12,6 +13,8 @@ interface UploadZoneProps {
     canStartUpload: boolean;
     checking: boolean;
     isUploading: boolean;
+    uploadProgress: number | null;
+    uploadingName: string | null;
     usageError: string | null;
     uploadError: string | null;
     onFiles: (files: File[], source: UploadSource) => void;
@@ -25,6 +28,8 @@ export default function UploadZone({
     canStartUpload,
     checking,
     isUploading,
+    uploadProgress,
+    uploadingName,
     usageError,
     uploadError,
     onFiles,
@@ -52,6 +57,38 @@ export default function UploadZone({
         setDragging(false);
         onFiles(Array.from(event.dataTransfer.files), "drag_drop");
     };
+
+    if (isUploading)
+        return (
+            <div className={styles.dropzone}>
+                <div className={styles.dropzoneBody}>
+                    <span className={styles.dropzoneIcon} aria-hidden>
+                        <Upload size={22} />
+                    </span>
+                    <h2 className={styles.dropzoneTitle}>Uploading photo…</h2>
+                    {uploadingName && (
+                        <p
+                            className={`${styles.dropzoneText} ${styles.uploadName}`}
+                            title={uploadingName}
+                        >
+                            {uploadingName}
+                        </p>
+                    )}
+                    <div className={styles.uploadMeter}>
+                        <Progress
+                            value={uploadProgress ?? 0}
+                            className={styles.meterTrack}
+                            aria-label="Upload progress"
+                        />
+                        <span className={styles.uploadPercent}>
+                            {uploadProgress === null
+                                ? "Preparing upload…"
+                                : `${uploadProgress}%`}
+                        </span>
+                    </div>
+                </div>
+            </div>
+        );
 
     return (
         <div
@@ -81,15 +118,11 @@ export default function UploadZone({
                     type="button"
                     className={`${styles.button} ${styles.dropzoneAction}`}
                     disabled={!canStartUpload}
-                    aria-busy={isUploading || checking}
+                    aria-busy={checking}
                     onClick={onChoose}
                 >
                     <ImagePlus aria-hidden />
-                    {isUploading
-                        ? "Uploading…"
-                        : checking
-                          ? "Checking access…"
-                          : "Choose photo"}
+                    {checking ? "Checking access…" : "Choose photo"}
                 </Button>
                 <p className={styles.dropzoneMeta}>
                     JPG, PNG or WEBP up to 10 MB

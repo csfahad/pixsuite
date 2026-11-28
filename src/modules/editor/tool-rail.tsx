@@ -7,6 +7,7 @@ import {
     TooltipProvider,
     TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { Skeleton } from "@/components/ui/skeleton";
 import type { PlanType } from "@/lib/plans";
 import {
     TOOL_CATEGORIES,
@@ -18,8 +19,8 @@ import styles from "./editor.module.css";
 
 interface ToolRailProps {
     plan: PlanType;
-    /** Credits left for signed-in users; null hides the balance. */
-    balance: number | null;
+    /** Credits left for signed-in users; null hides, "loading" holds space. */
+    balance: number | null | "loading";
     activeEffects: Set<string>;
     pendingToolId: string | null;
     disabled: boolean;
@@ -87,7 +88,10 @@ export default function ToolRail({
                 <h2 id="editor-tools-title" className={styles.railTitle}>
                     Tools
                 </h2>
-                {balance !== null && (
+                {balance === "loading" && (
+                    <Skeleton className={styles.balanceSkeleton} />
+                )}
+                {typeof balance === "number" && (
                     <span className={styles.balance}>
                         <Zap size={12} aria-hidden />
                         {numberFormat.format(balance)}
