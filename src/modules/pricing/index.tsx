@@ -1,13 +1,11 @@
 "use client";
 import { useState, useEffect } from "react";
-import {
-    useAppRouter as useRouter,
-    useNavigationFeedback,
-} from "@/components/navigation-feedback";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { signIn, useSession } from "next-auth/react";
 import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import PaymentModal from "@/components/modals/payment-modal";
 import {
     PLAN_CREDIT_LIMITS,
@@ -71,9 +69,8 @@ const plans = [
 
 export default function Pricing() {
     const router = useRouter();
-    const { data: session } = useSession();
+    const { data: session, status: sessionStatus } = useSession();
     const isAuthenticated = !!session?.user;
-    const { beginAction, finish } = useNavigationFeedback();
     const [signingInPlan, setSigningInPlan] = useState<string | null>(null);
     const [showPaymentModal, setShowPaymentModal] = useState(false);
     const [selectedPlan, setSelectedPlan] = useState<
@@ -91,6 +88,7 @@ export default function Pricing() {
     } | null>(null);
 
     const [usageRevision, setUsageRevision] = useState(0);
+    const [usageSettled, setUsageSettled] = useState(false);
 
     useEffect(() => {
         let cancelled = false;
@@ -102,7 +100,10 @@ export default function Pricing() {
                     setAnalyticsPlan(data.plan as PlanType);
                 }
             })
-            .catch((error) => console.error("Failed to check usage:", error));
+            .catch((error) => console.error("Failed to check usage:", error))
+            .finally(() => {
+                if (!cancelled) setUsageSettled(true);
+            });
         return () => {
             cancelled = true;
         };
@@ -131,12 +132,10 @@ export default function Pricing() {
                 selected_plan: planName,
             });
             setSigningInPlan(planName);
-            const feedbackToken = beginAction("Opening Google sign-in…");
             signIn("google", {
                 callbackUrl: `/editor?showUpgrade=${planName}`,
             }).catch(() => {
                 setSigningInPlan(null);
-                finish(feedbackToken);
                 toast.error("Google sign-in couldn’t open", {
                     description: "Try choosing the plan again.",
                 });
@@ -254,6 +253,11 @@ export default function Pricing() {
         return (planRank[planName] || 0) > (planRank[currentPlan] || 0);
     };
 
+    // Signed-in CTAs depend on the current plan; hold them until it loads.
+    const resolvingPlan =
+        sessionStatus === "loading" ||
+        (sessionStatus === "authenticated" && !usageSettled);
+
     return (
         <section id="pricing" className={styles.pricingSection}>
             <div className={styles.container}>
@@ -340,21 +344,31 @@ export default function Pricing() {
                                         </li>
                                     ))}
                                 </ul>
-                                <Button
-                                    variant={
-                                        plan.featured ? "default" : "outline"
-                                    }
-                                    className={styles.planAction}
-                                    onClick={() => handlePlanClick(plan.name)}
-                                    aria-busy={signingInPlan === plan.name}
-                                    disabled={
-                                        signingInPlan !== null ||
-                                        exhausted ||
-                                        !canUpgrade
-                                    }
-                                >
-                                    {actionLabel}
-                                </Button>
+                                {resolvingPlan ? (
+                                    <Skeleton
+                                        className={styles.planActionSkeleton}
+                                    />
+                                ) : (
+                                    <Button
+                                        variant={
+                                            plan.featured
+                                                ? "default"
+                                                : "outline"
+                                        }
+                                        className={styles.planAction}
+                                        onClick={() =>
+                                            handlePlanClick(plan.name)
+                                        }
+                                        aria-busy={signingInPlan === plan.name}
+                                        disabled={
+                                            signingInPlan !== null ||
+                                            exhausted ||
+                                            !canUpgrade
+                                        }
+                                    >
+                                        {actionLabel}
+                                    </Button>
+                                )}
                             </article>
                         );
                     })}
