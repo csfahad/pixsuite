@@ -63,6 +63,17 @@
     min-height: 44px;
     border-radius: 8px;
 }
+.ctaSkeleton {
+    width: 148px;
+    height: 44px;
+    border-radius: 8px;
+}
+.trialNoteSkeleton {
+    width: 168px;
+    height: 12px;
+    margin: 17px auto 3px;
+    border-radius: 4px;
+}
 .trialNote {
     display: flex;
     align-items: center;
@@ -527,6 +538,10 @@
     }
     .actions > * {
         flex: 1;
+    }
+    .actions .ctaSkeleton {
+        flex: 1;
+        width: auto;
     }
     .actions :is(button, a) {
         width: 100%;

@@ -1,6 +1,8 @@
 "use client";
 import { useState, useEffect } from "react";
+import { useSession } from "next-auth/react";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ImagePlus, ArrowRight } from "lucide-react";
 import BeforeAfterSlider from "./BeforeAfterSlider";
 import Link from "@/components/navigation-link";
@@ -16,24 +18,32 @@ interface UsageData {
 }
 
 export default function Hero() {
+    const { status } = useSession();
     const [usageData, setUsageData] = useState<UsageData | null>(null);
+    const [usageSettled, setUsageSettled] = useState(false);
 
     useEffect(() => {
-        const checkUsage = async () => {
-            try {
-                const response = await fetch("/api/usage");
-                if (response.ok) {
-                    const data = await response.json();
-                    setUsageData(data);
-                }
-            } catch (err) {
-                console.error("Failed to check usage:", err);
-            }
+        if (status !== "authenticated") return;
+        let cancelled = false;
+        fetch("/api/usage")
+            .then((response) => (response.ok ? response.json() : null))
+            .then((data) => {
+                if (data && !cancelled) setUsageData(data);
+            })
+            .catch((err) => console.error("Failed to check usage:", err))
+            .finally(() => {
+                if (!cancelled) setUsageSettled(true);
+            });
+        return () => {
+            cancelled = true;
         };
-        checkUsage();
-    }, []);
+    }, [status]);
 
-    const currentPlan = usageData?.plan || "Free";
+    // CTAs depend on the session and plan; hold them until both are known.
+    const resolving =
+        status === "loading" || (status === "authenticated" && !usageSettled);
+    const currentPlan =
+        (status === "authenticated" && usageData?.plan) || "Free";
     const isFreePlan = currentPlan === "Free";
     const isStarterPlan = currentPlan === "Starter";
     const isLitePlan = currentPlan === "Lite";
@@ -62,8 +72,14 @@ export default function Hero() {
                         Remove backgrounds, refine details, and change the
                         scene. Start with your image.
                     </p>
-                    <div className={styles.actions}>
-                        {isFreePlan && (
+                    <div className={styles.actions} aria-busy={resolving}>
+                        {resolving && (
+                            <>
+                                <Skeleton className={styles.ctaSkeleton} />
+                                <Skeleton className={styles.ctaSkeleton} />
+                            </>
+                        )}
+                        {!resolving && isFreePlan && (
                             <>
                                 {isFreeAndLimitReached ? (
                                     <Button
@@ -100,7 +116,7 @@ export default function Hero() {
                             </>
                         )}
 
-                        {isStarterPlan && (
+                        {!resolving && isStarterPlan && (
                             <>
                                 <Button
                                     variant="secondary"
@@ -125,7 +141,7 @@ export default function Hero() {
                             </>
                         )}
 
-                        {isLitePlan && (
+                        {!resolving && isLitePlan && (
                             <>
                                 <Button
                                     variant="secondary"
@@ -150,7 +166,7 @@ export default function Hero() {
                             </>
                         )}
 
-                        {isProPlan && (
+                        {!resolving && isProPlan && (
                             <Button
                                 asChild
                                 variant="default"
@@ -164,7 +180,10 @@ export default function Hero() {
                             </Button>
                         )}
                     </div>
-                    {isFreePlan && (
+                    {resolving && (
+                        <Skeleton className={styles.trialNoteSkeleton} />
+                    )}
+                    {!resolving && isFreePlan && (
                         <p className={styles.trialNote}>
                             3 free uploads <span aria-hidden="true" /> No card
                             needed
