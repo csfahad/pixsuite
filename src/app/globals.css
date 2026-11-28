@@ -270,6 +270,12 @@
     }
 }
 
+/* In-place pending state for a clicked link (see NavigationLink). */
+a:has(> [data-link-pending]) {
+    cursor: progress;
+    opacity: 0.64;
+}
+
 @media (hover: hover) and (pointer: fine) {
     .brand-home-link:hover {
         opacity: 0.76;
@@ -291,51 +297,4 @@ body *:not([data-hero-drift]),
 body *::before,
 body *::after {
     animation: none !important;
-}
-.app-loader-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 10000;
-    background: rgb(0 0 0 / 12%);
-}
-.dark .app-loader-backdrop {
-    background: rgb(0 0 0 / 24%);
-}
-.app-loader {
-    box-sizing: border-box;
-    position: fixed;
-    top: 50%;
-    left: 50%;
-    z-index: 10001;
-    transform: translate(-50%, -50%);
-    width: max-content;
-    max-width: min(280px, calc(100vw - 32px));
-    padding: 16px;
-    border-radius: 16px;
-    background: var(--background);
-    color: var(--foreground);
-    box-shadow: 0 16px 56px -12px rgb(0 0 0 / 20%);
-    outline: none;
-}
-.app-loader-content {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
-}
-.app-loader-mark {
-    width: 44px;
-    height: 44px;
-}
-.app-loader-name {
-    margin-top: 12px;
-    font-size: 20px;
-    font-weight: 600;
-    letter-spacing: -0.025em;
-}
-.app-loader-label {
-    margin-top: 8px;
-    color: var(--muted-foreground);
-    font-size: 14px;
-    line-height: 1.5;
 }
