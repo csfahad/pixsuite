@@ -11,7 +11,7 @@ import {
 } from "react";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
     ArrowRight,
     CalendarDays,
@@ -29,8 +29,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
-import { PageLoading } from "@/components/loading-state";
-import { useAppRouter } from "@/components/navigation-feedback";
+import AccountSkeleton, { AccountPanelSkeleton } from "./account-skeleton";
 import {
     setAnalyticsPlan,
     trackEvent,
@@ -79,7 +78,7 @@ function AccountDate({ value }: { value: string }) {
 
 export default function AccountPage() {
     return (
-        <Suspense fallback={<PageLoading label="Loading account…" />}>
+        <Suspense fallback={<AccountSkeleton />}>
             <AccountSettings />
         </Suspense>
     );
@@ -87,7 +86,7 @@ export default function AccountPage() {
 
 function AccountSettings() {
     const { data: session, status } = useSession();
-    const router = useAppRouter();
+    const router = useRouter();
     const active =
         useSearchParams().get("tab") === "plan" ? sections[1] : sections[0];
     const [account, setAccount] = useState<UserData | null>(null);
@@ -138,9 +137,7 @@ function AccountSettings() {
         return () => controller.abort();
     }, [attempt, router, status]);
 
-    if (status === "unauthenticated") {
-        return <PageLoading label="Opening PixSuite…" />;
-    }
+    if (status === "unauthenticated") return <AccountSkeleton />;
 
     return (
         <main className={`${home.surface} ${styles.page}`}>
@@ -198,15 +195,7 @@ function AccountSettings() {
                                 </Button>
                             </div>
                         ) : !account || status !== "authenticated" ? (
-                            <div
-                                className={`${styles.panel} ${styles.skeleton}`}
-                                role="status"
-                            >
-                                <p className="sr-only">Loading your account…</p>
-                                <span aria-hidden />
-                                <span aria-hidden />
-                                <span aria-hidden />
-                            </div>
+                            <AccountPanelSkeleton />
                         ) : active.id === "account" ? (
                             <Profile
                                 account={account}

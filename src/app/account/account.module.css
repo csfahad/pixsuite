@@ -411,6 +411,17 @@
     color: var(--destructive);
 }
 
+.navSkeleton {
+    height: 44px;
+    border-radius: 8px;
+}
+
+.titleSkeleton {
+    width: 132px;
+    height: 30px;
+    border-radius: 6px;
+}
+
 .skeleton {
     display: grid;
     gap: 12px;
@@ -468,6 +479,14 @@
         gap: 5px;
         padding-bottom: 10px;
         border-bottom: 1px solid var(--home-line);
+    }
+
+    .navSkeleton {
+        width: 96px;
+    }
+
+    .navSkeleton + .navSkeleton {
+        width: 136px;
     }
 
     .navLink {
