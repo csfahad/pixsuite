@@ -1,0 +1,14 @@
+.skeleton {
+    --skeleton-tint: 8%;
+    display: block;
+    flex: none;
+    border-radius: 6px;
+    background: var(
+        --home-soft,
+        color-mix(in oklab, var(--foreground) var(--skeleton-tint), transparent)
+    );
+}
+
+:global(.dark) .skeleton {
+    --skeleton-tint: 14%;
+}

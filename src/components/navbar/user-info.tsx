@@ -19,9 +19,9 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { useNavigationFeedback } from "@/components/navigation-feedback";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import Link from "@/components/navigation-link";
 import { trackEvent, trackSignOut } from "@/lib/analytics";
 import home from "@/modules/home/home.module.css";
@@ -49,17 +49,14 @@ export default function UserInfo({
 }) {
     const { data: session } = useSession();
     const [signingOut, setSigningOut] = useState(false);
-    const { beginAction, finish } = useNavigationFeedback();
 
     const handleSignOut = async () => {
         if (signingOut) return;
         setSigningOut(true);
         trackSignOut();
-        const token = beginAction("Signing out…");
         try {
             await signOut({ callbackUrl: "/" });
         } catch {
-            finish(token);
             setSigningOut(false);
             toast.error("Couldn’t sign out", {
                 description: "Try signing out again.",
@@ -185,12 +182,36 @@ export default function UserInfo({
                 <DropdownMenuItem
                     className={`${styles.item} ${styles.signOut}`}
                     disabled={signingOut}
-                    onSelect={handleSignOut}
+                    onSelect={(event) => {
+                        // Keep the menu open so the pending label stays visible.
+                        event.preventDefault();
+                        void handleSignOut();
+                    }}
                 >
                     <LogOutIcon aria-hidden />
                     {signOutLabel}
                 </DropdownMenuItem>
             </DropdownMenuContent>
         </DropdownMenu>
+    );
+}
+
+export function UserInfoSkeleton({ mobile = false }: { mobile?: boolean }) {
+    if (mobile)
+        return (
+            <div className={`${home.surface} ${styles.mobileSection}`}>
+                <div className={styles.profile}>
+                    <Skeleton className={styles.avatarSkeleton} />
+                    <div className={styles.identity}>
+                        <Skeleton className={styles.lineSkeleton} />
+                        <Skeleton className={styles.shortLineSkeleton} />
+                    </div>
+                </div>
+            </div>
+        );
+    return (
+        <span className={styles.triggerSkeleton}>
+            <Skeleton className={styles.avatarSkeleton} />
+        </span>
     );
 }

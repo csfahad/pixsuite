@@ -27,6 +27,40 @@
     rotate: 180deg;
 }
 
+.triggerSkeleton {
+    display: inline-flex;
+    height: 44px;
+    align-items: center;
+    padding-inline: 5px 28px;
+}
+
+.triggerSkeleton .avatarSkeleton {
+    width: 32px;
+    height: 32px;
+}
+
+.avatarSkeleton {
+    width: 40px;
+    height: 40px;
+    border-radius: 999px;
+}
+
+.lineSkeleton,
+.shortLineSkeleton {
+    height: 12px;
+    border-radius: 4px;
+}
+
+.lineSkeleton {
+    width: 132px;
+}
+
+.shortLineSkeleton {
+    width: 176px;
+    max-width: 100%;
+    margin-top: 8px;
+}
+
 .initials {
     background: var(--home-tint);
     color: var(--home-accent);

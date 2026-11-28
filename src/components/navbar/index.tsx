@@ -4,9 +4,8 @@ import { useState } from "react";
 import { useSession } from "next-auth/react";
 import Link from "@/components/navigation-link";
 import { Button } from "@/components/ui/button";
-import { useAppRouter as useRouter } from "@/components/navigation-feedback";
-import { usePathname } from "next/navigation";
-import UserInfo from "./user-info";
+import { usePathname, useRouter } from "next/navigation";
+import UserInfo, { UserInfoSkeleton } from "./user-info";
 import { BrandLogo } from "@/components/brand/logo";
 import { trackEvent } from "@/lib/analytics";
 
@@ -116,6 +115,9 @@ export default function Navbar() {
                             </Link>
                         </div>
                         <div className="hidden items-center justify-end gap-3 lg:flex">
+                            {sessionStatus === "loading" && (
+                                <UserInfoSkeleton />
+                            )}
                             {sessionStatus !== "loading" && session?.user && (
                                 <UserInfo />
                             )}
@@ -166,6 +168,9 @@ export default function Navbar() {
                             </div>
 
                             <div className="mt-4 space-y-4">
+                                {sessionStatus === "loading" && (
+                                    <UserInfoSkeleton mobile />
+                                )}
                                 {sessionStatus !== "loading" &&
                                     session?.user && (
                                         <UserInfo
