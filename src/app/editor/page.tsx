@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { saveAs } from "file-saver";
 import { toast } from "sonner";
 import { Check, CircleAlert, ShieldCheck } from "lucide-react";
@@ -9,6 +9,11 @@ import { useRouter } from "next/navigation";
 import PaymentModal from "@/components/modals/payment-modal";
 import { Progress } from "@/components/ui/progress";
 import { trackEvent } from "@/lib/analytics";
+import {
+    RECENT_EDITS_LIMIT,
+    type SavedEdit,
+    type SavedEffect,
+} from "@/lib/edits";
 import { CREDIT_COSTS, type PlanType } from "@/lib/plans";
 import home from "@/modules/home/home.module.css";
 import CanvasEditor, {
@@ -18,9 +23,11 @@ import CanvasEditor, {
 import EditPanel, { type HistoryEntry } from "@/modules/editor/edit-panel";
 import ExportMenu from "@/modules/editor/export-menu";
 import PromptComposer from "@/modules/editor/prompt-composer";
+import RecentEdits from "@/modules/editor/recent-edits";
 import ToolRail from "@/modules/editor/tool-rail";
 import {
     TOOLS_BY_ID,
+    buildEditUrl,
     getImageKitTransform,
     isToolLocked,
 } from "@/modules/editor/tools";
@@ -29,12 +36,16 @@ import {
     type ExportFormat,
 } from "@/modules/editor/export-format";
 import UpgradeFromQuery from "@/modules/editor/upgrade-from-query";
+import { waitForImage } from "@/modules/editor/wait-for-image";
 import UploadZone from "@/modules/editor/upload-zone";
 import {
     useUploadAccess,
     type UploadedFile,
 } from "@/modules/editor/use-upload-access";
 import styles from "@/modules/editor/editor.module.css";
+
+const PROCESSING_TIMEOUT_MS = 4 * 60_000;
+const EXPORT_TIMEOUT_MS = 2 * 60_000;
 
 type JobStatus = "idle" | "queued" | "processing" | "completed" | "error";
 
@@ -51,6 +62,15 @@ function inSentence(label: string) {
     return /^[A-Z]{2}/.test(label)
         ? label
         : label.charAt(0).toLowerCase() + label.slice(1);
+}
+
+function toSavedEffects(
+    ids: string[],
+    prompts: Record<string, string>,
+): SavedEffect[] {
+    return ids.map((toolId) =>
+        prompts[toolId] ? { toolId, prompt: prompts[toolId] } : { toolId },
+    );
 }
 
 function splitFileName(name: string | null) {
@@ -93,6 +113,64 @@ export default function Editor() {
     // offered for one change can't overwrite a later one.
     const revision = useRef(0);
     const fileInput = useRef<HTMLInputElement>(null);
+    const [editId, setEditId] = useState<string | null>(null);
+    const [recentEdits, setRecentEdits] = useState<SavedEdit[] | null>(null);
+    const [recentsFailed, setRecentsFailed] = useState(false);
+    const [recentsAttempt, setRecentsAttempt] = useState(0);
+    // Saves run in order; each targets the record current when it was queued.
+    const recordId = useRef<Promise<string | null>>(Promise.resolve(null));
+    const persistChain = useRef<Promise<unknown>>(Promise.resolve());
+
+    const upsertRecent = (record: SavedEdit) =>
+        setRecentEdits((list) =>
+            [
+                record,
+                ...(list ?? []).filter((item) => item.id !== record.id),
+            ].slice(0, RECENT_EDITS_LIMIT),
+        );
+
+    const createRecord = (imageUrl: string, name: string) => {
+        const created = persistChain.current
+            .then(async () => {
+                const res = await fetch("/api/edits", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ imageUrl, fileName: name }),
+                });
+                if (!res.ok) throw new Error(`Save failed (${res.status})`);
+                const record: SavedEdit = await res.json();
+                upsertRecent(record);
+                return record.id;
+            })
+            .catch((error) => {
+                console.error("Recent edit couldn’t be saved:", error);
+                return null;
+            });
+        persistChain.current = created;
+        recordId.current = created;
+        void created.then((id) => {
+            if (recordId.current === created) setEditId(id);
+        });
+    };
+
+    const saveRecord = (effects: SavedEffect[], history: HistoryEntry[]) => {
+        const target = recordId.current;
+        persistChain.current = persistChain.current
+            .then(async () => {
+                const id = await target;
+                if (!id) return;
+                const res = await fetch(`/api/edits/${id}`, {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ effects, history }),
+                });
+                if (!res.ok) throw new Error(`Save failed (${res.status})`);
+                upsertRecent(await res.json());
+            })
+            .catch((error) =>
+                console.error("Recent edit couldn’t be saved:", error),
+            );
+    };
 
     const isProcessing =
         isApplying ||
@@ -112,8 +190,12 @@ export default function Editor() {
         setCurrentJob(null);
         setActiveEffects(new Set());
         setEffectPrompts({});
+        setEditHistory([]);
         setShowPromptInput(false);
         setPromptToolId(null);
+        setEditId(null);
+        if (isAuthenticated) createRecord(url, name);
+        else recordId.current = Promise.resolve(null);
     };
 
     const upload = useUploadAccess({
@@ -126,6 +208,72 @@ export default function Editor() {
     const viewPlans = {
         label: "View plans",
         onClick: () => router.push("/#pricing"),
+    };
+
+    useEffect(() => {
+        if (!isAuthenticated) return;
+        let cancelled = false;
+        fetch("/api/edits")
+            .then((res) => {
+                if (!res.ok) throw new Error(`Load failed (${res.status})`);
+                return res.json() as Promise<{ edits: SavedEdit[] }>;
+            })
+            .then(({ edits }) => {
+                if (cancelled) return;
+                setRecentsFailed(false);
+                // Keep records saved while the list was loading.
+                setRecentEdits((current) => {
+                    const ids = new Set(edits.map((edit) => edit.id));
+                    const local = (current ?? []).filter(
+                        (edit) => !ids.has(edit.id),
+                    );
+                    return [...local, ...edits].slice(0, RECENT_EDITS_LIMIT);
+                });
+            })
+            .catch((error) => {
+                if (cancelled) return;
+                console.error("Recent edits couldn’t load:", error);
+                setRecentsFailed(true);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [isAuthenticated, recentsAttempt]);
+
+    const openRecent = (edit: SavedEdit) => {
+        if (busy || upload.isUploading) return;
+        const effects = edit.effects.filter((effect) =>
+            TOOLS_BY_ID.has(effect.toolId),
+        );
+        const editedUrl = effects.length
+            ? buildEditUrl(edit.imageUrl, effects)
+            : null;
+        trackEvent("editor_recent_opened", {
+            edit_id: edit.id,
+            image_url: edit.imageUrl,
+            active_effects: effects.map((effect) => effect.toolId),
+            plan: userPlan,
+        });
+        revision.current++;
+        setUploadedImage(edit.imageUrl);
+        setFileName(edit.fileName);
+        setProcessedImage(editedUrl);
+        setProcessedImageHQ(editedUrl);
+        setCurrentJob(null);
+        setActiveEffects(new Set(effects.map((effect) => effect.toolId)));
+        setEffectPrompts(
+            Object.fromEntries(
+                effects.flatMap((effect) =>
+                    effect.prompt ? [[effect.toolId, effect.prompt]] : [],
+                ),
+            ),
+        );
+        setEditHistory(edit.history);
+        setShowPromptInput(false);
+        setPromptToolId(null);
+        setEditId(edit.id);
+        recordId.current = Promise.resolve(edit.id);
+        window.scrollTo({ top: 0 });
     };
 
     const openPicker = () => fileInput.current?.click();
@@ -149,6 +297,9 @@ export default function Editor() {
             currentJob,
             activeEffects,
             effectPrompts,
+            editHistory,
+            editId,
+            record: recordId.current,
         };
         const rev = ++revision.current;
         setUploadedImage("");
@@ -158,8 +309,11 @@ export default function Editor() {
         setCurrentJob(null);
         setActiveEffects(new Set());
         setEffectPrompts({});
+        setEditHistory([]);
         setShowPromptInput(false);
         setPromptToolId(null);
+        setEditId(null);
+        recordId.current = Promise.resolve(null);
         toast("Photo removed", {
             action: {
                 label: "Undo",
@@ -173,6 +327,9 @@ export default function Editor() {
                     setCurrentJob(snapshot.currentJob);
                     setActiveEffects(snapshot.activeEffects);
                     setEffectPrompts(snapshot.effectPrompts);
+                    setEditHistory(snapshot.editHistory);
+                    setEditId(snapshot.editId);
+                    recordId.current = snapshot.record;
                 },
             },
         });
@@ -202,10 +359,14 @@ export default function Editor() {
         setPromptToolId(null);
     };
 
-    const deductCredits = async (featureId: string): Promise<boolean> => {
+    // Resolves to the recorded charge (null id for free tools), or null if blocked.
+    const deductCredits = async (
+        featureId: string,
+        imageUrl: string,
+    ): Promise<{ chargeId: string | null } | null> => {
         const creditCost = CREDIT_COSTS[featureId];
 
-        if (creditCost === 0) return true;
+        if (creditCost === 0) return { chargeId: null };
 
         if (!isAuthenticated) {
             trackEvent("editor_tool_blocked", {
@@ -219,14 +380,14 @@ export default function Editor() {
                     onClick: () => router.push("/signin"),
                 },
             });
-            return false;
+            return null;
         }
 
         try {
             const res = await fetch("/api/deduct-credits", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ featureId }),
+                body: JSON.stringify({ featureId, imageUrl }),
             });
 
             const data = await res.json();
@@ -256,7 +417,7 @@ export default function Editor() {
                         description: data.error || "Try the edit again.",
                     });
                 }
-                return false;
+                return null;
             }
 
             setUsage((current) =>
@@ -273,7 +434,10 @@ export default function Editor() {
                 credits_remaining: data.creditsRemaining,
                 plan: userPlan,
             });
-            return true;
+            return {
+                chargeId:
+                    typeof data.chargeId === "string" ? data.chargeId : null,
+            };
         } catch (err) {
             trackEvent("editor_tool_blocked", {
                 tool_id: featureId,
@@ -284,7 +448,48 @@ export default function Editor() {
             toast.error("Credits couldn’t be checked", {
                 description: "Check your connection and try again.",
             });
-            return false;
+            return null;
+        }
+    };
+
+    // The server refunds only after confirming ImageKit failed the edit.
+    const refundCredits = async (chargeId: string, featureId: string) => {
+        try {
+            const res = await fetch("/api/refund-credits", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ chargeId }),
+            });
+            const data = await res.json().catch(() => null);
+            if (!res.ok || typeof data?.refunded !== "number") {
+                trackEvent("editor_refund_denied", {
+                    tool_id: featureId,
+                    charge_id: chargeId,
+                    status_code: res.status,
+                    reason: data?.error,
+                });
+                return null;
+            }
+            setUsage((current) =>
+                current
+                    ? {
+                          ...current,
+                          creditsUsed: data.creditsUsed,
+                          creditsRemaining: data.creditsRemaining,
+                      }
+                    : current,
+            );
+            trackEvent("editor_credits_refunded", {
+                tool_id: featureId,
+                charge_id: chargeId,
+                credits_refunded: data.refunded,
+                credits_remaining: data.creditsRemaining,
+                plan: userPlan,
+            });
+            return data.refunded as number;
+        } catch (error) {
+            console.error("Credit refund failed:", error);
+            return null;
         }
     };
 
@@ -356,6 +561,10 @@ export default function Editor() {
             setProcessedImageHQ(
                 remainingEffects.length > 0 ? newImageUrl : null,
             );
+            saveRecord(
+                toSavedEffects(remainingEffects, newPrompts),
+                editHistory,
+            );
 
             const rev = ++revision.current;
             toast("Edit removed", {
@@ -369,6 +578,13 @@ export default function Editor() {
                         setEffectPrompts(snapshot.effectPrompts);
                         setProcessedImage(snapshot.processedImage);
                         setProcessedImageHQ(snapshot.processedImageHQ);
+                        saveRecord(
+                            toSavedEffects(
+                                Array.from(snapshot.activeEffects),
+                                snapshot.effectPrompts,
+                            ),
+                            editHistory,
+                        );
                     },
                 },
             });
@@ -402,31 +618,20 @@ export default function Editor() {
         setIsApplying(true);
         setCurrentJob(null);
         try {
-            // deduct credits before applying
-            const allowed = await deductCredits(toolId);
-            if (!allowed) return;
-            const startedAt = performance.now();
-
-            const newJob: ProcessingJob = {
-                id: Date.now().toString(),
-                type: toolId,
-                status: "queued",
-                progress: 0,
+            const previous = {
+                activeEffects,
+                effectPrompts,
+                processedImage,
+                processedImageHQ,
             };
-
-            setCurrentJob(newJob);
-
             const newActiveEffects = new Set(activeEffects);
             newActiveEffects.add(toolId);
-            revision.current++;
-            setActiveEffects(newActiveEffects);
 
             // store the prompt for this effect so it's preserved when chaining
             const newPrompts = { ...effectPrompts };
             if (prompt) {
                 newPrompts[toolId] = prompt;
             }
-            setEffectPrompts(newPrompts);
 
             // build transforms using stored prompts for ALL effects
             const allEffects = Array.from(newActiveEffects);
@@ -438,8 +643,23 @@ export default function Editor() {
             );
             const newImageUrl = `${uploadedImage}?tr=${transforms.join(":")}`;
 
-            // low-quality preview URL for instant display
-            const previewUrl = `${uploadedImage}?tr=${transforms.join(":")},q-40`;
+            // deduct credits before applying; the URL makes failures refundable
+            const charge = await deductCredits(toolId, newImageUrl);
+            if (!charge) return;
+            const startedAt = performance.now();
+
+            const newJob: ProcessingJob = {
+                id: Date.now().toString(),
+                type: toolId,
+                status: "queued",
+                progress: 0,
+            };
+
+            setCurrentJob(newJob);
+            revision.current++;
+            setActiveEffects(newActiveEffects);
+            setEffectPrompts(newPrompts);
+
             const processingProperties = {
                 job_id: newJob.id,
                 tool_id: toolId,
@@ -454,17 +674,24 @@ export default function Editor() {
             };
             trackEvent("editor_processing_started", processingProperties);
 
-            const recordCompletion = () => {
-                setEditHistory((prev) => [
-                    {
-                        id: newJob.id,
-                        type: toolId,
-                        completedAt: Date.now(),
-                    },
-                    ...prev.slice(0, 4),
-                ]);
+            const finishJob = () => {
+                setProcessedImage(newImageUrl);
+                setProcessedImageHQ(newImageUrl);
+                setCurrentJob((prev) =>
+                    prev
+                        ? { ...prev, progress: 100, status: "completed" }
+                        : null,
+                );
+                const nextHistory = [
+                    { id: newJob.id, type: toolId, completedAt: Date.now() },
+                    ...editHistory.slice(0, 4),
+                ];
+                setEditHistory(nextHistory);
+                saveRecord(toSavedEffects(allEffects, newPrompts), nextHistory);
             };
 
+            let attempts = 1;
+            let imageKitFailed = false;
             try {
                 setCurrentJob((prev) =>
                     prev
@@ -472,112 +699,72 @@ export default function Editor() {
                         : null,
                 );
 
-                let attempts = 0;
-                const maxAttempts = 30;
-                const pollInterval = 2000;
+                // One URL only: every distinct URL is a separate AI job on ImageKit.
+                const result = await waitForImage(newImageUrl, {
+                    timeoutMs: PROCESSING_TIMEOUT_MS,
+                    onAttempt: (attempt) => {
+                        attempts = attempt + 1;
+                        const progress = Math.min(
+                            90,
+                            10 + Math.round(80 * (1 - Math.exp(-attempt / 20))),
+                        );
+                        setCurrentJob((prev) =>
+                            prev ? { ...prev, progress } : null,
+                        );
+                    },
+                });
+                const duration_ms = Math.round(performance.now() - startedAt);
 
-                // use Image() for preloading — avoids CORS issues with HEAD fetch
-                // and pre-caches the image for instant display
-                const preloadImage = (url: string): Promise<boolean> => {
-                    return new Promise((resolve) => {
-                        const img = new window.Image();
-                        img.onload = () => resolve(true);
-                        img.onerror = () => resolve(false);
-                        img.src =
-                            url +
-                            (url.includes("?") ? "&" : "?") +
-                            `_t=${Date.now()}`;
+                if (result.status === "failed") {
+                    imageKitFailed = true;
+                    throw new Error(result.message);
+                }
+
+                if (result.status === "ready") {
+                    // Fill the browser cache so the canvas shows it at once.
+                    await result.response.blob().catch(() => undefined);
+                    trackEvent("editor_processing_completed", {
+                        ...processingProperties,
+                        duration_ms,
+                        attempts,
                     });
-                };
-
-                const pollImageKit = async (): Promise<boolean> => {
-                    attempts++;
-
-                    // first try low-quality preview for fast display
-                    if (attempts === 1) {
-                        const previewLoaded = await preloadImage(previewUrl);
-                        if (previewLoaded) {
-                            trackEvent("editor_preview_loaded", {
-                                ...processingProperties,
-                                preview_url: previewUrl,
-                            });
-                            setProcessedImage(previewUrl);
-                        }
-                    }
-
-                    const loaded = await preloadImage(newImageUrl);
-
-                    if (loaded) {
-                        trackEvent("editor_processing_completed", {
-                            ...processingProperties,
-                            duration_ms: Math.round(
-                                performance.now() - startedAt,
-                            ),
-                            attempts,
-                        });
-                        // swap to full quality
-                        setProcessedImage(newImageUrl);
-                        setProcessedImageHQ(newImageUrl);
-                        setCurrentJob((prev) =>
-                            prev
-                                ? {
-                                      ...prev,
-                                      progress: 100,
-                                      status: "completed",
-                                  }
-                                : null,
-                        );
-                        recordCompletion();
-
-                        await upload.refreshUsage();
-                        return true;
-                    }
-
-                    const progress = Math.min(10 + attempts * 3, 90);
-                    setCurrentJob((prev) =>
-                        prev ? { ...prev, progress } : null,
-                    );
-
-                    if (attempts >= maxAttempts) {
-                        trackEvent("editor_processing_unconfirmed", {
-                            ...processingProperties,
-                            reason: "poll_timeout",
-                            duration_ms: Math.round(
-                                performance.now() - startedAt,
-                            ),
-                            attempts,
-                        });
-                        setProcessedImage(newImageUrl);
-                        setProcessedImageHQ(newImageUrl);
-                        setCurrentJob((prev) =>
-                            prev
-                                ? {
-                                      ...prev,
-                                      progress: 100,
-                                      status: "completed",
-                                  }
-                                : null,
-                        );
-                        recordCompletion();
-                        return true;
-                    }
-
-                    await new Promise((resolve) =>
-                        setTimeout(resolve, pollInterval),
-                    );
-                    return pollImageKit();
-                };
-
-                await pollImageKit();
+                    finishJob();
+                    await upload.refreshUsage();
+                } else {
+                    // Still preparing: keep the paid edit; the canvas keeps waiting.
+                    trackEvent("editor_processing_unconfirmed", {
+                        ...processingProperties,
+                        reason: "poll_timeout",
+                        duration_ms,
+                        attempts,
+                    });
+                    finishJob();
+                    toast("Still preparing your edit", {
+                        description:
+                            "It will appear on the canvas when it’s ready.",
+                    });
+                }
             } catch (err) {
                 trackEvent("editor_processing_failed", {
                     ...processingProperties,
                     error: err instanceof Error ? err.message : String(err),
                     duration_ms: Math.round(performance.now() - startedAt),
+                    attempts,
                 });
                 console.error("Error applying effect:", err);
+                revision.current++;
+                setActiveEffects(previous.activeEffects);
+                setEffectPrompts(previous.effectPrompts);
+                setProcessedImage(previous.processedImage);
+                setProcessedImageHQ(previous.processedImageHQ);
+                const refunded =
+                    imageKitFailed && charge.chargeId
+                        ? await refundCredits(charge.chargeId, toolId)
+                        : null;
                 toast.error("Edit couldn’t be applied", {
-                    description: "Try applying the edit again.",
+                    description: refunded
+                        ? `Your ${refunded} credits were returned. Try again in a few minutes.`
+                        : "PixSuite couldn’t process this edit. Try again in a few minutes.",
                 });
                 setCurrentJob((prev) =>
                     prev ? { ...prev, status: "error" } : null,
@@ -611,12 +798,16 @@ export default function Editor() {
             ...exportProperties,
         });
         try {
-            const response = await fetch(downloadUrl);
-            if (!response.ok) {
+            // waits if ImageKit is still preparing this file
+            const result = await waitForImage(downloadUrl, {
+                timeoutMs: EXPORT_TIMEOUT_MS,
+                accept: "image/*",
+            });
+            if (result.status === "failed") {
                 trackEvent("image_export_failed", {
                     ...exportProperties,
                     reason: "http_error",
-                    status_code: response.status,
+                    error: result.message,
                 });
                 toast.error("Download failed", {
                     description:
@@ -624,19 +815,19 @@ export default function Editor() {
                 });
                 return;
             }
-            // verify we got an actual image, not an error page
-            const contentType = response.headers.get("content-type") || "";
-            if (!contentType.startsWith("image/")) {
+            if (result.status === "timeout") {
                 trackEvent("image_export_failed", {
                     ...exportProperties,
                     reason: "unexpected_response",
                 });
-                toast.error("Download failed", {
+                toast.error("Download isn’t ready yet", {
                     description:
-                        "The edited image wasn’t available. Try applying the edit again.",
+                        "Your edit is still being prepared. Try downloading again in a minute.",
                 });
                 return;
             }
+            const response = result.response;
+            const contentType = response.headers.get("content-type") || "";
             const blob = await response.blob();
             const fileName = `PixSuite-${Date.now()}.${format}`;
             saveAs(blob, fileName);
@@ -918,6 +1109,20 @@ export default function Editor() {
                         onRemoveEffect={handleToolClick}
                     />
                 </div>
+
+                {isAuthenticated && (
+                    <RecentEdits
+                        edits={recentEdits}
+                        failed={recentsFailed}
+                        activeId={uploadedImage ? editId : null}
+                        disabled={busy || upload.isUploading}
+                        onOpen={openRecent}
+                        onRetry={() => {
+                            setRecentsFailed(false);
+                            setRecentsAttempt((attempt) => attempt + 1);
+                        }}
+                    />
+                )}
             </div>
 
             <input
