@@ -60,6 +60,39 @@ model anonymous_sessions {
     updatedAt  DateTime @updatedAt
 }
 
+enum ChargeStatus {
+    Charged
+    Refunded
+}
+
+model credit_charges {
+    id         String       @id @default(auto()) @map("_id") @db.ObjectId
+    userId     String       @db.ObjectId
+    featureId  String
+    cost       Int
+    imageUrl   String?
+    plan       Plan
+    periodEnd  DateTime?
+    status     ChargeStatus @default(Charged)
+    createdAt  DateTime     @default(now())
+    refundedAt DateTime?
+
+    @@index([userId, createdAt])
+}
+
+model edits {
+    id        String   @id @default(auto()) @map("_id") @db.ObjectId
+    userId    String   @db.ObjectId
+    imageUrl  String
+    fileName  String
+    effects   Json
+    history   Json
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    @@index([userId, updatedAt])
+}
+
 model payment_activations {
     id          String   @id @map("_id")
     paymentId   String
