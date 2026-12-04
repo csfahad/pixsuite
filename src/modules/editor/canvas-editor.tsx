@@ -1,6 +1,7 @@
 "use client";
 
 import {
+    useEffect,
     useId,
     useRef,
     useState,
@@ -15,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { trackEvent } from "@/lib/analytics";
 import { numberFormat } from "./tools";
+import { waitForImage } from "./wait-for-image";
 import styles from "./editor.module.css";
 
 export interface ImageSize {
@@ -47,10 +49,9 @@ function formatSize(size?: ImageSize) {
         : null;
 }
 
-function withRetry(src: string, attempt: number) {
-    if (!attempt) return src;
-    return `${src}${src.includes("?") ? "&" : "?"}_r=${attempt}`;
-}
+const PREPARE_TIMEOUT_MS = 5 * 60_000;
+
+type Recovery = { src: string; phase: "waiting" | "failed" };
 
 export default function CanvasEditor({
     originalImage,
@@ -65,8 +66,9 @@ export default function CanvasEditor({
 }: CanvasEditorProps) {
     const rangeId = useId();
     const [comparing, setComparing] = useState(false);
-    const [failedSrc, setFailedSrc] = useState<string | null>(null);
-    const [retry, setRetry] = useState({ src: "", attempt: 0 });
+    const [recovery, setRecovery] = useState<Recovery | null>(null);
+    const [reload, setReload] = useState({ src: "", count: 0 });
+    const confirmed = useRef(new Set<string>());
 
     const frameRef = useRef<HTMLDivElement>(null);
     const originalRef = useRef<HTMLDivElement>(null);
@@ -80,13 +82,48 @@ export default function CanvasEditor({
     const hasEdit =
         !!originalImage && !!processedImage && processedImage !== originalImage;
     const showCompare = comparing && hasEdit;
-    const failed =
-        !!failedSrc &&
-        (failedSrc === shownSrc ||
-            (showCompare && failedSrc === originalImage));
+    const recovering =
+        recovery &&
+        (recovery.src === shownSrc ||
+            (showCompare && recovery.src === originalImage))
+            ? recovery
+            : null;
 
-    const source = (src: string) =>
-        retry.src === src ? withRetry(src, retry.attempt) : src;
+    const imageKey = (src: string) =>
+        `${src}#${reload.src === src ? reload.count : 0}`;
+
+    const handleLoadError = (src: string) =>
+        setRecovery({
+            src,
+            phase: confirmed.current.has(src) ? "failed" : "waiting",
+        });
+
+    // Re-check the same URL until ImageKit finishes preparing it.
+    useEffect(() => {
+        if (recovery?.phase !== "waiting") return;
+        const { src } = recovery;
+        const controller = new AbortController();
+        waitForImage(src, {
+            timeoutMs: PREPARE_TIMEOUT_MS,
+            intervalMs: 4000,
+            signal: controller.signal,
+        })
+            .then(async (result) => {
+                if (result.status !== "ready") {
+                    setRecovery({ src, phase: "failed" });
+                    return;
+                }
+                await result.response.blob().catch(() => undefined);
+                confirmed.current.add(src);
+                setRecovery(null);
+                setReload((current) => ({
+                    src,
+                    count: current.src === src ? current.count + 1 : 1,
+                }));
+            })
+            .catch(() => undefined);
+        return () => controller.abort();
+    }, [recovery]);
 
     const recordSize =
         (src: string) => (event: SyntheticEvent<HTMLImageElement>) => {
@@ -153,12 +190,9 @@ export default function CanvasEditor({
     };
 
     const retryImage = () => {
-        if (!failedSrc) return;
-        setRetry((current) => ({
-            src: failedSrc,
-            attempt: current.src === failedSrc ? current.attempt + 1 : 1,
-        }));
-        setFailedSrc(null);
+        if (!recovering) return;
+        confirmed.current.delete(recovering.src);
+        setRecovery({ src: recovering.src, phase: "waiting" });
     };
 
     const originalSize = originalImage ? sizes[originalImage] : undefined;
@@ -177,14 +211,30 @@ export default function CanvasEditor({
 
     // Stacked layouts size the stage to the photo instead of a fixed box.
     const fitSize =
-        originalImage && !failed
+        originalImage && !recovering
             ? ((showCompare ? originalSize : shownSize) ?? originalSize)
             : undefined;
 
     let view: ReactNode;
     if (!originalImage || !shownSrc) {
         view = emptyState;
-    } else if (failed) {
+    } else if (recovering?.phase === "waiting") {
+        view = (
+            <div className={styles.viewport}>
+                <div className={styles.imageError} role="status">
+                    <BrandMark width={22} height={22} aria-hidden="true" />
+                    <p>
+                        {hasEdit
+                            ? "Preparing this edit…"
+                            : "Loading this photo…"}
+                    </p>
+                    <p className={styles.hint}>
+                        AI edits can take up to a few minutes.
+                    </p>
+                </div>
+            </div>
+        );
+    } else if (recovering) {
         view = (
             <div className={styles.viewport}>
                 <div className={styles.imageError} role="alert">
@@ -230,12 +280,13 @@ export default function CanvasEditor({
                 >
                     <div className={styles.compareMedia}>
                         <img
-                            src={source(processedImage)}
+                            key={imageKey(processedImage)}
+                            src={processedImage}
                             alt="Edited photo"
                             className={styles.compareImage}
                             draggable={false}
                             onLoad={recordSize(processedImage)}
-                            onError={() => setFailedSrc(processedImage)}
+                            onError={() => handleLoadError(processedImage)}
                         />
                         <div
                             ref={originalRef}
@@ -245,12 +296,13 @@ export default function CanvasEditor({
                             }}
                         >
                             <img
-                                src={source(originalImage)}
+                                key={imageKey(originalImage)}
+                                src={originalImage}
                                 alt="Original photo"
                                 className={styles.compareImage}
                                 draggable={false}
                                 onLoad={recordSize(originalImage)}
-                                onError={() => setFailedSrc(originalImage)}
+                                onError={() => handleLoadError(originalImage)}
                             />
                         </div>
                     </div>
@@ -307,14 +359,14 @@ export default function CanvasEditor({
         view = (
             <div className={styles.viewport}>
                 <img
-                    key={shownSrc}
-                    src={source(shownSrc)}
+                    key={imageKey(shownSrc)}
+                    src={shownSrc}
                     alt={hasEdit ? "Edited photo" : "Original photo"}
                     className={`${styles.image} ${styles.checker}`}
                     draggable={false}
                     fetchPriority="high"
                     onLoad={recordSize(shownSrc)}
-                    onError={() => setFailedSrc(shownSrc)}
+                    onError={() => handleLoadError(shownSrc)}
                 />
             </div>
         );
@@ -387,7 +439,7 @@ export default function CanvasEditor({
 
             <div className={styles.canvasFooter}>
                 <span>
-                    {showCompare && !failed && (
+                    {showCompare && !recovering && (
                         <>
                             <ArrowLeftRight size={12} aria-hidden />
                             <span className={styles.finePointerOnly}>

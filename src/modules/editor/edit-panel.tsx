@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { ImageSize } from "./canvas-editor";
 import { TOOLS_BY_ID, numberFormat } from "./tools";
 import type { UsageData } from "./use-upload-access";
+import { useMinute } from "./use-minute";
 import styles from "./editor.module.css";
 
 export interface StackEntry {
@@ -41,6 +42,17 @@ const timeFormat = new Intl.DateTimeFormat(undefined, {
     hour: "numeric",
     minute: "2-digit",
 });
+const dayFormat = new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+});
+
+function formatCompleted(completedAt: number, now: number) {
+    const date = new Date(completedAt);
+    return now && date.toDateString() !== new Date(now).toDateString()
+        ? dayFormat.format(date)
+        : timeFormat.format(date);
+}
 
 function Meter({
     label,
@@ -86,6 +98,7 @@ export default function EditPanel({
     onRemovePhoto,
     onRemoveEffect,
 }: EditPanelProps) {
+    const now = useMinute();
     const plan = usage?.plan ?? "Free";
     const paidCredits = !!usage && usage.creditLimit > 0;
 
@@ -237,7 +250,10 @@ export default function EditPanel({
                                             entry.completedAt,
                                         ).toISOString()}
                                     >
-                                        {timeFormat.format(entry.completedAt)}
+                                        {formatCompleted(
+                                            entry.completedAt,
+                                            now,
+                                        )}
                                     </time>
                                 </li>
                             );

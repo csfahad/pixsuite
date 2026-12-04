@@ -199,4 +199,15 @@ export function getImageKitTransform(toolId: string, prompt?: string): string {
     return transforms[toolId] || "";
 }
 
+// Same chain the editor builds, so reopened edits hit ImageKit's cache.
+export function buildEditUrl(
+    imageUrl: string,
+    effects: { toolId: string; prompt?: string }[],
+): string {
+    if (!effects.length) return imageUrl;
+    return `${imageUrl}?tr=${effects
+        .map((effect) => getImageKitTransform(effect.toolId, effect.prompt))
+        .join(":")}`;
+}
+
 export const numberFormat = new Intl.NumberFormat("en-IN");
