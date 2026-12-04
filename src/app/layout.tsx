@@ -22,7 +22,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
     title: "PixSuite",
     description:
-        "Edit photos, generate AI images, and bring your ideas to life with Next.js-powered PixSuite AI photo editor and prompt-based image generator.",
+        "Edit photos, generate AI images, and bring your ideas to life with the PixSuite AI photo editor and prompt-based image generator.",
     icons: {
         icon: [
             { url: "/favicon.ico" },

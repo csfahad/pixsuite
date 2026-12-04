@@ -20,13 +20,13 @@ Use the production origin for `NEXTAUTH_URL`, Google OAuth authorized redirects,
 
 ### Primary user journeys
 
-| Journey            | Description                                                                                                                                                                                                                 |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Landing**        | Marketing home (`/`) with hero, feature highlights, pricing, and footer. Post-checkout redirects (`?upgraded=`, `?payment_failed=`, `?payment_cancelled=`) show toasts when `sessionStorage` confirms a real checkout flow. |
-| **Editor**         | Full workspace at `/editor`: upload, tool palette grouped by category, prompt-driven tools, canvas with optional before/after compare, job status, short edit history, PNG/JPG download.                                    |
-| **Authentication** | `/signin` — Google OAuth only; successful auth creates or loads a `users` row and redirects home.                                                                                                                           |
-| **Account**        | `/account` — profile and plan/usage (backed by `/api/account` and usage endpoints).                                                                                                                                         |
-| **Legal**          | `/terms`, `/privacy` — static policy pages.                                                                                                                                                                                 |
+| Journey            | Description                                                                                                                                                                                                                      |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Landing**        | Marketing home (`/`) with hero, feature highlights, pricing, and footer. Post-checkout redirects (`?upgraded=`, `?payment_failed=`, `?payment_cancelled=`) show toasts when `sessionStorage` confirms a real checkout flow.      |
+| **Editor**         | Full workspace at `/editor`: upload, tool palette grouped by category, prompt-driven tools, canvas with optional before/after compare, job status, short edit history, PNG/JPG download, and (signed in) recent edits to reopen. |
+| **Authentication** | `/signin` — Google OAuth only; successful auth creates or loads a `users` row and redirects home.                                                                                                                                |
+| **Account**        | `/account` — profile and plan/usage (backed by `/api/account` and usage endpoints).                                                                                                                                              |
+| **Legal**          | `/terms`, `/privacy` — static policy pages.                                                                                                                                                                                      |
 
 ### Editor capabilities (implemented)
 
@@ -162,8 +162,11 @@ User, subscription, and guest records use MongoDB ObjectIds (`@db.ObjectId`); ac
 | GET       | `/api/usage`                   | Authenticated: credits, uploads, plan, `canUpload`, subscription date    |
 | GET       | `/api/free-usage`              | Anonymous quota read (+ set cookie if new)                               |
 | POST      | `/api/transfer-usage`          | Merge anonymous usage into user on login                                 |
-| POST      | `/api/deduct-credits`          | Validate plan, balance; deduct feature cost                              |
+| POST      | `/api/deduct-credits`          | Validate plan, balance; deduct feature cost; record a refundable charge  |
+| POST      | `/api/refund-credits`          | Refund a charge after the server confirms ImageKit failed that edit      |
 | GET/PATCH | `/api/account`                 | Read profile; PATCH name (Zod-validated)                                 |
+| GET/POST  | `/api/edits`                   | Authenticated: list the 12 most recent edits; create one on upload       |
+| PATCH     | `/api/edits/[id]`              | Authenticated: save an edit's stack and history (owner-scoped)           |
 | POST      | `/api/create-razorpay-order`   | Create Razorpay order for upgrade                                        |
 | POST      | `/api/verify-razorpay-payment` | Development-only payment testing; 404 in production                      |
 | POST/GET  | `/api/razorpay-webhook`        | Razorpay events + health GET                                             |
