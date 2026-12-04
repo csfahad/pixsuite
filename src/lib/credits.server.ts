@@ -7,8 +7,13 @@ import {
 } from "./plans";
 import { currentUserUsage, usageResponse, usageVersion } from "./usage.server";
 import { RequestError } from "./request-error.server";
+import { recordCharge, refundableUrl } from "./refunds.server";
 
-export async function reserveCredits(userId: string, featureId: string) {
+export async function reserveCredits(
+    userId: string,
+    featureId: string,
+    imageUrl?: unknown,
+) {
     const cost = getFeatureCreditCost(featureId);
     if (!Number.isInteger(cost) || cost < 0 || cost > MAX_CREDITS_PER_EDIT)
         throw new RequestError(400, "Unknown or invalid feature");
@@ -36,10 +41,17 @@ export async function reserveCredits(userId: string, featureId: string) {
             data: { creditsUsed: { increment: cost } },
         });
         if (reserved.count === 1) {
+            const chargeId = await recordCharge(
+                user,
+                featureId,
+                cost,
+                refundableUrl(featureId, imageUrl),
+            );
             const updated = await currentUserUsage(userId);
             return {
                 success: true,
                 creditCost: cost,
+                chargeId,
                 ...usageResponse(updated),
             };
         }
